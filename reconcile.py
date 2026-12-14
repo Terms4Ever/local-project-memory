@@ -92,11 +92,15 @@ def prepare_note(mem,m,platform,sid,cwd,tool_id,args,created):
     return partial(store_note, mem, m, expected, platform, sid, cwd, tool_id, args, created)
 
 
+class InvalidNote(ValueError):
+    """Retrying the same malformed fields cannot produce a valid note."""
+
+
 def store_note(mem,m,expected,platform,sid,cwd,tool_id,args,created):
     if platform=='claude' and existing_claude_tool(mem,expected['id'],tool_id,note=True):return 0
     title=args.get('title');text=args.get('text');kind=args.get('kind','fact')
-    if not isinstance(title,str) or not isinstance(text,str) or kind not in m.KINDS:
-        raise ValueError('Failed note has no recoverable title/text/kind.')
+    if not all(isinstance(field, str) and field.strip() for field in (title, text)) or kind not in m.KINDS:
+        raise InvalidNote('Failed note has no recoverable title/text/kind.')
     key='transcript-note:'+platform+':'+sid+':'+tool_id
     if mem.db.execute("SELECT 1 FROM entries WHERE source='note' AND source_key=?",(key,)).fetchone():return 0
     existing=mem.db.execute("SELECT * FROM entries WHERE project_id=? AND source='note' AND title=? AND state='active' ORDER BY created_at DESC LIMIT 1",
@@ -352,8 +356,8 @@ def scan(mem,m,path,platform,sid,since,seconds=2,max_bytes=16_000_000):
 
 
 @contextlib.contextmanager
-def worker_lock(home):
-    lock=Path(home)/'reconcile.lock';lock.parent.mkdir(parents=True,exist_ok=True)
+def worker_lock(home, name='reconcile.lock'):
+    lock=Path(home)/name;lock.parent.mkdir(parents=True,exist_ok=True)
     with lock.open('a+b') as f:
         if f.seek(0,2)==0:f.write(b'0');f.flush()
         f.seek(0)
@@ -393,9 +397,18 @@ def run_locked(mem,m,config,seconds):
         try:
             item=json.loads(retry.read_text(encoding='utf8'))
             total+=recover_tool(mem,m,item['call'],item['result'],item['is_error'])
-            mem.db.execute("UPDATE memory_diagnostics SET resolved_at=?,resolution=? WHERE stage='reconcile' AND tool=? AND message LIKE ? AND resolved_at IS NULL",
-                           (m.now(),'transcript retry completed',item['path'],item['call']['id']+':%'))
+            prefix = item['call']['id'] + ':'
+            mem.db.execute("""UPDATE memory_diagnostics SET resolved_at=?,resolution=?
+                WHERE stage='reconcile' AND resolved_at IS NULL
+                AND ((tool=? AND substr(message,1,?)=?) OR tool=?)""",
+                (m.now(), 'transcript retry completed', item['path'], len(prefix), prefix, str(retry)))
             retry.unlink(missing_ok=True)
+        except InvalidNote as error:
+            # Preserve the original and the diagnostic for manual inspection.
+            target = mem.home/'transcript-rejected'/retry.name
+            target.parent.mkdir(exist_ok=True)
+            diagnostic(mem,m,item['path'],item['call']['id']+': '+str(error))
+            os.replace(retry, target)
         except Exception as e:
             if writer_busy(e):raise
             diagnostic(mem,m,str(retry),e)

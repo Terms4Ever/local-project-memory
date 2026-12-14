@@ -54,6 +54,7 @@ modelu; místní úložiště neznamená offline zpracování kontextu modelem.
 ```text
 local-project-memory/
 ├── memory.py                 # databáze, izolace, hooky a MCP
+├── daily_backup.py           # denní záloha a kontrola integrity
 ├── memory_use.py             # jednorázová kontrola předání v Claude
 ├── install.py                # instalace a návrat konfigurace
 ├── install.ps1               # spouštěcí skript pro Windows
@@ -106,7 +107,7 @@ py memory.py check
 
 Místo `both` lze zvolit `claude` nebo `codex`. Pokud nemáš příkaz `py`, použij
 `python` s odpovídající verzí. Pro běžnou instalaci lze také stáhnout ZIP
-z [vydání v1.5.4](https://github.com/Terms4Ever/local-project-memory/releases/tag/v1.5.4).
+z [vydání v1.5.5](https://github.com/Terms4Ever/local-project-memory/releases/tag/v1.5.5).
 Balíček obsahuje program, návody a testy; přiložený SHA256SUMS.txt slouží
 ke kontrole staženého ZIPu.
 
@@ -130,8 +131,9 @@ push sám neaktualizuje žádný uživatelský počítač.
 
 Na cílovém PC instalátor zkopíruje program a přidá hooky/MCP vybraným hostům.
 Databáze leží mimo repozitář v uživatelském profilu. Osobní data, konfigurace
-účtů, zálohy a klíče se do vydání nezahrnují. Automatická aktualizace,
-periodické zálohy ani synchronizace mezi počítači nejsou zapnuté.
+účtů, zálohy a klíče se do vydání nezahrnují. Při prvním použití v daný den se
+na pozadí vytvoří místní záloha. Paměť uchová sedm posledních denních kopií.
+Aktualizace aplikace i přenos mezi počítači se spouštějí ručně.
 
 Postup vydání, kontrola jeho obsahu a návrat jsou v
 [dokumentaci nasazení](docs/02-nasazeni.md). Výsledky testů jsou v

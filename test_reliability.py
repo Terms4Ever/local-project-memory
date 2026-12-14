@@ -6,6 +6,7 @@ from pathlib import Path
 import sqlite3
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import memory
 import reconcile
@@ -20,6 +21,97 @@ class ReliabilityTests(unittest.TestCase):
         self.scope=memory.scope_args(str(self.cwd),'synthetic-session','claude')
 
     def tearDown(self):self.mem.close();self.tmp.cleanup()
+
+    def test_correction_retry_preserves_newer_handoff(self):
+        args = dict(self.scope, title='same', text='old', kind='correction')
+        current = self.mem.remember(self.scope, 'same', 'new', kind='handoff')
+        call = dict(platform='claude', sid='synthetic-session', cwd=str(self.cwd), id='fix-1',
+                    name='project_memory_remember', input=args, timestamp='2026-10-28T10:00:00Z')
+        reconcile.preserve_failure(self.mem, memory, 'example', call, 'error', True)
+        retry = next((self.mem.home/'transcript-retry').glob('*.json'))
+        reconcile.diagnostic(self.mem, memory, str(retry), 'cannot store')
+        reconcile.diagnostic(self.mem, memory, 'example', 'fix-1: invalid')
+        config = {'since':'2026-10-26', 'roots':{}}
+        self.assertEqual(reconcile.run(self.mem,memory,config)['recovered'], 1)
+        self.assertEqual(reconcile.run(self.mem,memory,config)['recovered'], 0)
+        self.assertFalse(self.mem.status()['unresolved_diagnostics'])
+        self.assertEqual(self.mem.search(self.scope)['entries'][0]['id'],current['id'])
+        old = self.mem.db.execute("SELECT state,body FROM entries WHERE kind='correction'").fetchone()
+        self.assertEqual(old['state'], 'superseded')
+        self.assertIn('old',old['body'])
+        saved=memory.dispatch(self.mem,'project_memory_remember',dict(args,title='correction',text='valid'))
+        self.assertEqual(saved['kind'],'correction')
+
+    def test_invalid_note_quarantined_once(self):
+        args = dict(self.scope, title='title', text='bad', kind='unknown')
+        path = self.transcript(self.claude_pair(name='project_memory_remember',args=args,error=True))
+        self.scan(path)
+        config = {'since':'2026-10-26', 'roots':{}}
+        reconcile.run(self.mem,memory,config)
+        self.assertEqual(self.mem.status()['transcript_rejected'],1)
+        self.assertEqual(self.mem.status()['transcript_retries'],0)
+        self.assertTrue(self.mem.status()['unresolved_diagnostics'])
+        with patch.object(reconcile,'recover_tool') as recover:
+            reconcile.run(self.mem,memory,config)
+            recover.assert_not_called()
+
+    def test_interrupted_journal_and_locked_writer(self):
+        import os
+        event = memory.prepare_event('codex','PostToolUse',dict(self.scope,tool_use_id='test'))
+        path = self.mem.home/'pending'/(memory.digest(event['key'])+'.json.abc.tmp')
+        memory.write_json_atomic(path,event)
+        memory.replay(self.mem)
+        self.assertTrue(path.exists())
+        os.utime(path,(1,1))
+        memory.replay(self.mem)
+        self.assertEqual(memory.record_event(self.mem,event)['id'],1)
+        self.assertTrue((self.mem.home/'interrupted'/path.name).exists())
+        bad=path.with_name('bad.json.abc.tmp')
+        bad.write_bytes(b'{')
+        os.utime(bad,(1,1))
+        memory.replay(self.mem)
+        self.assertEqual(self.mem.status()['failed_replays'],1)
+        with patch.object(Path,'unlink',side_effect=[PermissionError(13,'busy'),None]) as remove:
+            self.assertTrue(memory.acknowledge_journal(path))
+            self.assertEqual(remove.call_count,2)
+
+    def test_daily_snapshots_reopen_rotate_and_preserve_manual(self):
+        import daily_backup
+        folder = self.mem.home/'backups'/'daily'
+        folder.mkdir(parents=True)
+        for day in range(1,8):
+            (folder/f'2000-01-0{day}.sqlite3').touch()
+        manual = Path(self.mem.backup())
+        saved=self.mem.remember(self.scope,'snapshot','persistence')
+        with reconcile.worker_lock(self.mem.home,'daily-backup.lock'):
+            self.assertTrue(daily_backup.run(self.mem,memory.write_json_atomic)['busy'])
+        with patch.object(daily_backup,'snapshot',side_effect=OSError('full')):
+            with self.assertRaises(OSError):
+                daily_backup.run(self.mem,memory.write_json_atomic)
+        self.assertEqual(len(list(folder.glob('*.sqlite3'))),7)
+        self.assertIn('error',self.mem.status()['daily_backup'])
+        result = daily_backup.run(self.mem,memory.write_json_atomic)
+        self.assertEqual(len(list(folder.glob('*.sqlite3'))),7)
+        self.assertFalse((folder/'2000-01-01.sqlite3').exists())
+        self.assertTrue(manual.exists())
+        with contextlib.closing(sqlite3.connect(result['path'])) as restored:
+            self.assertEqual(restored.execute('SELECT body FROM entries WHERE id=?',(saved['id'],)).fetchone()[0],'persistence')
+        with patch.object(daily_backup,'snapshot') as copy:
+            daily_backup.run(self.mem,memory.write_json_atomic)
+            copy.assert_not_called()
+
+    def test_daily_trigger_respects_config_and_retry_delay(self):
+        import daily_backup
+        with patch.object(daily_backup.subprocess,'Popen') as launch:
+            daily_backup.kick(self.mem.home)
+            launch.assert_not_called()
+            memory.write_json_atomic(self.mem.home/'daily-backup.json',{'enabled':True})
+            daily_backup.kick(self.mem.home)
+            self.assertEqual(launch.call_count,1)
+            memory.write_json_atomic(self.mem.home/'daily-backup-status.json',{'retry_after':9999999999})
+            daily_backup.kick(self.mem.home)
+            self.assertEqual(launch.call_count,1)
+
 
     def test_single_replacement_id_from_claude_is_idempotent(self):
         old = self.mem.remember(self.scope,'Old','Original')

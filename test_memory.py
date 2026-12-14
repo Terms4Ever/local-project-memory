@@ -471,6 +471,15 @@ sys.stdin.readline()
         self.assertEqual(result.returncode,0,result.stderr)
         self.assertEqual(json.loads(result.stdout)['hookSpecificOutput']['hookEventName'],'SessionStart')
         with contextlib.closing(Memory(home)) as m:self.assertEqual(m.db.execute('SELECT count(*) FROM entries').fetchone()[0],1)
+        import time
+        deadline = time.monotonic() + 15
+        status_file = home/'daily-backup-status.json'
+        while not status_file.exists() and time.monotonic() < deadline:
+            time.sleep(0.1)
+        state = json.loads(status_file.read_bytes())
+        self.assertTrue(Path(state['path']).is_file(), state)
+        with contextlib.closing(sqlite3.connect(state['path'])) as snapshot:
+            self.assertEqual(snapshot.execute('SELECT count(*) FROM entries').fetchone()[0],1)
 
     def test_full_unicode_hook_payload_and_paged_reads(self):
         response='žluťoučký 🦊 '*7000+' tailsearchhedgehog'

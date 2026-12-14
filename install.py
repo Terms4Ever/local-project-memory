@@ -23,7 +23,7 @@ def setup(home=None,user=None,hosts=('claude','codex'),enable_reconciliation=Fal
     app=home/'app';app.mkdir(parents=True,exist_ok=True)
     source=Path(__file__).resolve().parent
     # Publish dependencies before the entry point; hooks may run during updates.
-    for name in ('memory_use.py','search_index.py','reconcile.py','import_legacy.py','repair_legacy.py','install.py','README.md','verify_codex.py','verify_session.py','transfer.py','memory.py'):
+    for name in ('daily_backup.py','memory_use.py','search_index.py','reconcile.py','import_legacy.py','repair_legacy.py','install.py','README.md','verify_codex.py','verify_session.py','transfer.py','memory.py'):
         p=source/name
         if p.exists() and p.resolve()!=(app/name).resolve():
             temporary=app/(name+'.'+uuid.uuid4().hex+'.tmp')
@@ -115,6 +115,9 @@ def setup(home=None,user=None,hosts=('claude','codex'),enable_reconciliation=Fal
         if not config.exists():
             write_json_atomic(config,{'enabled':True,'since':dt.datetime.now(dt.timezone.utc).isoformat(),
                 'roots':{host:str(user/('.claude/projects' if host=='claude' else '.codex/sessions')) for host in hosts}})
+    backup_config = home/'daily-backup.json'
+    if not backup_config.exists():
+        write_json_atomic(backup_config, {'enabled': True})
     return report
 
 def rollback(manifest):

@@ -1,9 +1,9 @@
 # Stav projektu
 
-Aktualizováno 21. 11. 2026. Verze 1.5.4 přijme i jediné ID poznámky v seznamu.
-Obnova připraví obsah a zjistí Git projekt před zápisovou transakcí. Při obsazené
-databázi stav ukáže odklad a příští průchod pokračuje od uložené pozice.
-Vydání sleduje [issue #5](https://github.com/Terms4Ever/local-project-memory/issues/5).
+Aktualizováno 14. 12. 2026. Verze 1.5.5 přijímá poznámky typu correction,
+odkládá neplatné záznamy k ruční kontrole a obnovuje přerušené zápisy.
+Při práci vzniká až jedna automatická záloha denně pro oba hosty.
+Vydání sleduje [issue #6](https://github.com/Terms4Ever/local-project-memory/issues/6).
 Číslo aplikace je konstanta VERSION v memory.py. Společný generátor zatím
 Python verzi nečte, proto jeho blok obsahuje pouze údaje, které umí zjistit.
 

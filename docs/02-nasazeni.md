@@ -103,8 +103,9 @@ odebrat pouze naše položky. Program lze vrátit z kopie app a znovu připojit 
 Databázi nemaž ani nenahrazuj starší kopií, jinak se ztratí novější poznámky.
 Verze 1.2.1 ponechává schéma 2; její změna dokumentace nevyžaduje datovou migraci.
 
-Selhané ověření znamená nevydávat. Automatické aktualizace, plánované zálohy,
-obsluha výpadku ani vzdálené nasazení nejsou zapnuté.
+Selhané ověření znamená nevydávat. Od 1.5.5 instalátor zapne místní denní zálohy.
+Při ruční aktualizaci je nutné nainstalovat daily_backup.py a reconcile.py před
+memory.py. Doporučený postup pro oba hosty je v dokumentu 06.
 
 
 Verze 1.3.0 přechází ze schématu 2 na 3. Před aktualizací zálohuj databázi

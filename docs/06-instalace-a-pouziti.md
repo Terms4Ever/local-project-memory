@@ -6,7 +6,7 @@ Windows installer · Python standard library · SQLite FTS5 · stdio MCP
 Vlastní lokální paměť pro práci v **Claude Code a Codexu**. Program ukládá
 události přes hooky a nabízí hledání i strukturované poznámky přes MCP server
 `project-memory`. Není to oficiální produkt Anthropic ani OpenAI a není to
-balíček pro jejich plugin marketplace. Verze **1.5.4**.
+balíček pro jejich plugin marketplace. Verze **1.5.5**.
 
 **Tento repozitář obsahuje pouze program a syntetické testy. Neobsahuje žádné
 uživatelské konverzace, databáze paměti, účty ani přihlašovací údaje.**
@@ -19,7 +19,7 @@ Claude Code / Codex musí být již nainstalované a přihlášené zvlášť. J
 verze hosta podporující použitá MCP a hook rozhraní; kompatibilita všech verzí
 desktop aplikací není garantována. macOS/Linux instalátor zatím není podporován.
 
-1. Stáhni **local-project-memory-v1.5.4.zip** z [vydání v1.5.4](https://github.com/Terms4Ever/local-project-memory/releases/tag/v1.5.4)
+1. Stáhni **local-project-memory-v1.5.5.zip** z [vydání v1.5.5](https://github.com/Terms4Ever/local-project-memory/releases/tag/v1.5.5)
    a rozbal ho. Jeho SHA-256 je v přiloženém SHA256SUMS.txt. Pro vývoj lze
    repozitář naklonovat. Program nestahuje ani nepřenáší tvoje staré záznamy.
 2. Pokud chceš přenést i starou paměť, proveď **nejdřív obnovu zálohy** podle
@@ -49,7 +49,7 @@ desktop aplikací není garantována. macOS/Linux instalátor zatím není podpo
    > projektu, nebo session. Zkontroluj čekající události a chyby. Před prací
    > vyhledej související rozhodnutí a po práci ulož stručné předání se zdrojem.
 
-Očekávaná verze: **1.5.4**. Ukládání/hledání nevyžaduje model, API klíč, Chroma
+Očekávaná verze: **1.5.5**. Ukládání/hledání nevyžaduje model, API klíč, Chroma
 ani vzdálenou databázi. Samotný Claude/Codex však dál používá svého poskytovatele
 modelu; kontext předaný modelu není „offline AI“.
 
@@ -81,7 +81,7 @@ py verify_codex.py
 ```
 
 Očekává se pět našich hooků `enabled=true`, `trusted=trusted`, žádné chyby a MCP
-server verze 1.5.4. Pokud hooky nejsou důvěryhodné, nejprve zkontroluj jejich
+server verze 1.5.5. Pokud hooky nejsou důvěryhodné, nejprve zkontroluj jejich
 příkazy a program. Po této kontrole je lze schválit:
 
 ```powershell
@@ -204,3 +204,29 @@ položky importovaného řádku, stále s filtrací přihlašovacích údajů p�
 předání modelu. Nefiltrovaný originál zůstává soukromě v databázi.
 Pole truncated nadále znamená neopravený starší záznam, nikoli stránkování.
 Po aktualizaci spusť nové připojení MCP, aby host načetl nové parametry čtení.
+
+## Denní zálohy a obnova od verze 1.5.5
+
+Při prvním použití paměti v daný místní den spustí hook na pozadí příkaz
+`py memory.py daily-backup`. Stejný příkaz lze spustit ručně v adresáři app.
+V den bez aktivity nevzniká automatická kopie. Instalátor vytvoří soubor
+`%USERPROFILE%\.project-memory\daily-backup.json` s hodnotou `{"enabled":true}`.
+Volba `false` vypíná automatické spouštění pro oba hosty. Další instalace respektuje
+existující nastavení. Každý profil má svou databázi i vlastní kopie.
+
+V adresáři `backups/daily` je sedm posledních kopií ve tvaru YYYY-MM-DD.sqlite3.
+Počítejte s místem až na osm databází během střídání. Před vyřazením starší
+kopie se ověřuje integrita a cizí klíče nové kopie. Ruční zálohy z příkazu
+`py memory.py backup` mají vlastní umístění a zůstávají zachované.
+Pole daily_backup ve výstupu project_memory_status ukazuje poslední výsledek.
+Při selhání se další pokus spustí při aktivitě nejdříve za hodinu. Pro obnovu
+vyberte platnou kopii a použijte postup v [návodu k přenosu](TRANSFER.md).
+
+Opravu lze uložit jako `kind=correction`. Při obnově mají přednost novější
+poznámky. Pokusy s neplatným typem či prázdným textem se po opakovaném
+selhání přesunou do transcript-rejected. Počet hlásí transcript_rejected.
+Příčinu zkontrolujte v diagnostice a opravenou poznámku uložte znovu.
+Při dočasném zamčení souboru se přístup opakuje. Nedokončené zápisy starší
+než hodina hlásí interrupted_writes. Další průchod fronty nebo `py memory.py replay`
+dokončí čitelné události a uloží původní soubory včetně prázdných do interrupted.
+Poškozené soubory zůstanou ve failed ke kontrole.

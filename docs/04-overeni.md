@@ -82,7 +82,7 @@ ověřit nový skutečný lokální chat po každé instalaci nebo změně hosta
 - Úplnost filtrů soukromých dat a správnost všech rozhodnutí modelu.
 - Kompatibilitu všech budoucích či starších vydání Claude/Codex.
 - Cloudové sessions, macOS/Linux instalaci a vlastní umístění profilů.
-- Automatické zálohování nebo synchronizaci, které implementované nejsou.
+- Synchronizaci mezi počítači a dny bez spuštěné aplikace.
 - Že poznámka z jiné větve odpovídá aktuálnímu stavu kódu.
 
 Selhání nebo přeskočení se uvede s konkrétním důvodem. U čistě dokumentační
@@ -279,3 +279,12 @@ hlavičky, jejíž ID neodpovídá ani jednomu UUID.
 ## Souběh a nahrazení poznámky ve verzi 1.5.4
 
 Regresní test drží druhé zapisovací připojení, ověřuje odklad a následnou obnovu právě jedné události. Další test získá zápisový zámek během zjišťování Git projektu. Nahrazení poznámky se zkouší přes MCP s číslem i seznamem včetně odmítnutí cizího projektu.
+
+## Ověření 1.5.5
+
+Testy ověřují opravu staré poznámky při zachování novějšího předání, odložení
+neplatného pokusu, přechodné zamčení souboru, zápis přerušený před přejmenováním
+a izolaci čekajících událostí. Zkouška s více procesy kontroluje všech 36 zápisů.
+Po spuštění nainstalovaného hooku se otevře automatická kopie a přečte událost.
+Samostatné případy ověřují zámek, opakování ve stejný den, zachování ruční kopie,
+sedm posledních záloh a simulované selhání před vytvořením nové kopie.

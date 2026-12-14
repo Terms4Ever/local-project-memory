@@ -12,18 +12,20 @@ import sqlite3
 import subprocess
 import sys
 import uuid
+import time
+import daily_backup
 import zlib
 import unicodedata
 import search_index
 import reconcile
 import memory_use
 
-VERSION = '1.5.4'
+VERSION = '1.5.5'
 MAX_BODY = 24000
 MAX_READ_CHARS = 24000
 MAX_CONTEXT_CHARS = 5000
 MAX_CONTEXT_BYTES = 6000
-KINDS = ('decision', 'fact', 'handoff', 'preference')
+KINDS = ('decision', 'fact', 'handoff', 'preference', 'correction')
 
 
 def recall_terms(query):
@@ -494,6 +496,9 @@ class Memory:
                 'unresolved_diagnostics':diagnostics,'search_index':index_state,'handoff_checks':memory_use.status(self.home,self.db),
                 'handoff_sessions':memory_use.sessions(self.home),
                 'search_pending_rows':self.db.execute('SELECT count(*) FROM search_dirty').fetchone()[0] if index_state else None,
+                'daily_backup':daily_backup.status(self.home),
+                'transcript_rejected':len(list((self.home/'transcript-rejected').glob('*.json'))),
+                'interrupted_writes':sum(1 for _ in interrupted_writes(self.home)),
                 'transcript_retries':len(list((self.home/'transcript-retry').glob('*.json'))),
                 'transcript_results_pending':self.db.execute('SELECT count(*) FROM transcript_results').fetchone()[0] if self.db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='transcript_results'").fetchone() else 0,
                 'reconciliation':json.loads((self.home/'reconcile-status.json').read_text(encoding='utf8')) if (self.home/'reconcile-status.json').exists() else None,
@@ -550,12 +555,22 @@ def prepare_event(platform,event,data):
             'kind':'prompt' if event=='UserPromptSubmit' else 'session_end' if event in ('Stop','SessionEnd','SubagentStop') else 'event',
             'title':event+(' '+tool if tool else '')}
 
+def retry_access(operation, *args, **kwargs):
+    # Windows readers, antivirus and simultaneous consumers can briefly lock a file.
+    for delay in (0.02, 0.05, 0.1, 0.2):
+        try:
+            return operation(*args, **kwargs)
+        except PermissionError:
+            time.sleep(delay)
+    return operation(*args, **kwargs)
+
+
 def write_json_atomic(path,data):
     path.parent.mkdir(parents=True,exist_ok=True)
     tmp=path.with_name(path.name+'.'+uuid.uuid4().hex+'.tmp')
     with open(tmp,'x',encoding='utf8') as f:
         json.dump(data,f,ensure_ascii=False);f.flush();os.fsync(f.fileno())
-    os.replace(tmp,path)
+    retry_access(os.replace,tmp,path)
 
 def codex_stop_variant(event):
     if event.get('platform') == 'codex' and event['event'] == 'Stop':
@@ -587,25 +602,60 @@ def record_event(mem,event):
 
 def acknowledge_journal(file):
     try:
-        file.unlink(missing_ok=True)
+        retry_access(file.unlink, missing_ok=True)
         return True
-    except PermissionError as e:
-        if getattr(e,'winerror',None) not in (32,33):raise
-        # Windows reader temporarily denies deletion. The committed event remains
-        # in pending and is safely retried, rather than reported as lost.
+    except PermissionError:
+        # The committed event remains in pending until a reader releases the file.
         return False
 
 
+def interrupted_writes(home):
+    for path in (home/'pending').glob('*.json.*.tmp'):
+        try:
+            if time.time() - path.stat().st_mtime > 3600:
+                yield path
+        except FileNotFoundError:
+            continue
+
+
+def recover_interrupted(mem):
+    for path in interrupted_writes(mem.home):
+        try:
+            raw = retry_access(path.read_bytes)
+            if raw:
+                item = json.loads(raw)
+                expected = digest(codex_stop_variant(item) or item['key'])
+                if path.name.split('.')[0] != expected:
+                    raise ValueError('Journal filename mismatch')
+                record_event(mem, item)
+            # Keep even zero-byte interruptions as evidence outside the active queue.
+            archive = mem.home/'interrupted'
+            archive.mkdir(exist_ok=True)
+            retry_access(os.replace, path, archive/path.name)
+        except FileNotFoundError:
+            if path.exists():
+                raise
+        except (ValueError, KeyError, TypeError, UnicodeError) as error:
+            target = mem.home/'failed'/(path.name+'.json')
+            target.parent.mkdir(exist_ok=True)
+            try:
+                retry_access(os.replace, path, target)
+            except FileNotFoundError:
+                continue
+            write_json_atomic(mem.home/'last-error.json', {'time':now(), 'stage':'interrupted', 'error':str(error)})
+
+
 def replay(mem,limit=100):
+    recover_interrupted(mem)
     count=0
     for file in sorted((mem.home/'pending').glob('*.json'))[:limit]:
         try:
-            raw=file.read_text(encoding='utf8')
+            raw=retry_access(file.read_text,encoding='utf8')
         except FileNotFoundError:
             # Another hook already consumed this entry after directory enumeration.
             continue
         except PermissionError as e:
-            if getattr(e,'winerror',None) not in (32,33):raise
+            write_json_atomic(mem.home/'last-error.json', {'time':now(), 'stage':'pending read', 'error':str(e)})
             continue
         try:
             event=json.loads(raw);record_event(mem,event)
@@ -614,7 +664,7 @@ def replay(mem,limit=100):
         except Exception as e:
             # Preserve unprocessable events; make them visible, never silently discard.
             target=mem.home/'failed'/file.name;target.parent.mkdir(exist_ok=True)
-            try:os.replace(file,target)
+            try:retry_access(os.replace,file,target)
             except FileNotFoundError:continue
             except PermissionError as move_error:
                 if getattr(move_error,'winerror',None) not in (32,33):raise
@@ -634,7 +684,8 @@ def hook(platform,event,data,home=None):
         if item is None:return {}
         # Disk-first journal: a killed process after this point can be replayed.
         journal_key = codex_stop_variant(item) or item['key']
-        file=base/'pending'/(digest(journal_key)+'.json')
+        # Independent filenames prevent one writer from replacing another's pending event.
+        file=base/'pending'/(digest(journal_key)+'.'+uuid.uuid4().hex+'.json')
         write_json_atomic(file,item)
         with contextlib.closing(Memory(base)) as mem:
             capture_warning=None
@@ -655,6 +706,10 @@ def hook(platform,event,data,home=None):
             if event in ('SessionStart','UserPromptSubmit','Stop'):
                 try:reconcile.kick(base)
                 except Exception as e:reconcile.diagnostic(mem,sys.modules[__name__],'worker launch',e)
+            try:
+                daily_backup.kick(base)
+            except (OSError, ValueError, TypeError) as error:
+                write_json_atomic(base/'daily-backup-status.json', {'error':str(error), 'checked_at':now()})
             if event=='Stop':return memory_use.finish(mem,sys.modules[__name__],platform,data,item)
             if event in ('SessionStart','UserPromptSubmit'):
                 text=mem.context(item['memory_scope'],str(data.get('prompt',''))[:2000] if event=='UserPromptSubmit' else '',
@@ -774,7 +829,7 @@ def main():
     q=sub.add_parser('search');q.add_argument('cwd');q.add_argument('query')
     q=sub.add_parser('archive-search');q.add_argument('legacy_name');q.add_argument('query')
     q=sub.add_parser('hook');q.add_argument('platform',choices=['claude','codex']);q.add_argument('event')
-    for name in ('serve','replay','backup','check','optimize','rollback-index'):sub.add_parser(name)
+    for name in ('serve','replay','backup','daily-backup','check','optimize','rollback-index'):sub.add_parser(name)
     q=sub.add_parser('reconcile');q.add_argument('--seconds',type=float,default=8)
     a=p.parse_args()
     if a.cmd=='hook':
@@ -793,6 +848,7 @@ def main():
             result=mem.search_project(archive['id'] if archive else mem.legacy(a.legacy_name)['id'],a.query)
         elif a.cmd=='replay':result={'replayed':replay(mem,10000),'status':mem.status()}
         elif a.cmd=='backup':result={'backup':mem.backup()}
+        elif a.cmd=='daily-backup':result=daily_backup.run(mem,write_json_atomic)
         elif a.cmd=='optimize':
             def progress(value):
                 if value['cursor']%1000<40:print(json.dumps(value),file=sys.stderr,flush=True)

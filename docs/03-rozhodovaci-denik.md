@@ -230,3 +230,11 @@ Regresní případy a podmínky vydání sleduje [issue #4](https://github.com/T
 ## R018 - 21. 11. 2026 - Krátká transakce při obnově
 
 Příprava obsahu a zjištění projektu mohou čekat na externí proces. Před zápisem proto znovu ověříme duplicitu pod zámkem. Uložení výsledku a odstranění čekajícího páru zůstávají atomické. Jednoprvkový seznam ID normalizujeme před výpočtem klíče opakovaného požadavku.
+
+## R019 - 14. 12. 2026 - Obnova a denní kopie pro oba hosty
+
+Typ correction je podporovaná oprava. Při obnově starého pokusu má přednost
+novější uložená poznámka. Trvale neplatná pole vyžadují ruční posouzení.
+Každý zápis má vlastní soubor a při opakování rozhoduje klíč v databázi.
+Denní kopie spouští použití paměti. Uchováváme sedm ověřených kopií mimo
+ruční zálohy, společně pro obě aplikace. Podrobnosti sleduje [issue #6](https://github.com/Terms4Ever/local-project-memory/issues/6).
