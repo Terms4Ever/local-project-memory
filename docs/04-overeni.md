@@ -6,7 +6,7 @@ Běžné unit testy nepotřebují účty Claude/Codex ani modelový požadavek.
 ## Paměť a přenos
 
 ```powershell
-py -m unittest -v test_memory test_portability test_recall test_reliability
+py -m unittest -v test_memory test_portability test_recall test_reliability test_work_report
 ```
 
 Testy pokrývají oddělení projektů/session/hostů, Git worktrees,
@@ -307,3 +307,13 @@ před obnovou i po odložení pokusu. Zůstane jediná poznámka. Kontroly zahrn
 odlišné tělo, název, typ, cizí projekt a chat, jiný úkol nebo odkaz na náhradu,
 přerušení při dokončování fronty, běžný platný požadavek a zachování
 nesouvisejícího hlášení včetně starší diagnostiky bez otisku.
+
+## Ověření 1.7.0
+
+Testy test_work_report.py kontrolují otevření, dokončení a nové rozpracování,
+oddělení dvou projektů a samostatného chatu, místní kalendářní období, stav
+projektu a stejné datum s rozdílnými podklady. Pokrývají i náhradu poznámky,
+další rozhodnutí, chybějící a změněné soubory, nepřípustnou cestu, skutečný
+místní Git commit a syntetickou databázi pracovní kopie SVN s různými revizemi.
+Zkoušejí stránkování, české povely, CLI a schéma šestého nástroje MCP.
+Ověření lokální revize neprokazuje nasazení u zákazníka ani stav serveru.

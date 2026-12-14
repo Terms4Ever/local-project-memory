@@ -412,7 +412,8 @@ sys.stdin.readline()
         proc=subprocess.run([sys.executable,str(Path(__file__).with_name('memory.py')),'--home',str(self.home),'serve'],input='\n'.join(json.dumps(r) for r in requests)+'\n',capture_output=True,text=True,encoding='utf8',timeout=10)
         self.assertEqual(proc.returncode,0,proc.stderr)
         replies=[json.loads(line) for line in proc.stdout.splitlines()]
-        self.assertEqual(len(replies),4);self.assertEqual(len(replies[1]['result']['tools']),5)
+        self.assertEqual(len(replies),4);self.assertEqual({tool['name'] for tool in replies[1]['result']['tools']},
+                         {'project_memory_'+name for name in ('context','search','read','remember','status','report')})
         self.assertIn('needle',replies[2]['result']['content'][0]['text'])
         self.assertTrue(replies[3]['result']['isError'])
 

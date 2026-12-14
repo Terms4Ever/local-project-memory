@@ -256,3 +256,12 @@ ukládání nadále vyžaduje platný vstup. Identifikátor požadavku sám nest
 Do hlášení přidáváme otisk volání pro přesné přiřazení odpovídající chyby.
 Starší hlášení bez otisku vyžadují zvláštní ověření.
 [Issue #8](https://github.com/Terms4Ever/local-project-memory/issues/8).
+
+## R022 - 14. 12. 2026 - Přehledy práce, porada a aktuálnost
+
+Výchozí rozsah je shodný s pamětí chatu. Souhrn registrovaných projektů
+je výslovná volba a zachovává identitu každého projektu. Úkol spojuje číslo
+Mantisu nebo stabilní klíč. Starší texty se vyhodnocují opatrně. Podklad
+bez jistého výsledku se označí k ověření. Nové údaje předání jsou součástí
+obsahu poznámky a jejího otisku. Schéma databáze zůstává 3.
+[Issue #9](https://github.com/Terms4Ever/local-project-memory/issues/9).

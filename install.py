@@ -23,7 +23,7 @@ def setup(home=None,user=None,hosts=('claude','codex'),enable_reconciliation=Fal
     app=home/'app';app.mkdir(parents=True,exist_ok=True)
     source=Path(__file__).resolve().parent
     # Publish dependencies before the entry point; hooks may run during updates.
-    for name in ('task_recall.py','daily_backup.py','memory_use.py','search_index.py','reconcile.py','import_legacy.py','repair_legacy.py','install.py','README.md','verify_codex.py','verify_session.py','transfer.py','memory.py'):
+    for name in ('work_report.py','task_recall.py','daily_backup.py','memory_use.py','search_index.py','reconcile.py','import_legacy.py','repair_legacy.py','install.py','README.md','verify_codex.py','verify_session.py','transfer.py','memory.py'):
         p=source/name
         if p.exists() and p.resolve()!=(app/name).resolve():
             temporary=app/(name+'.'+uuid.uuid4().hex+'.tmp')

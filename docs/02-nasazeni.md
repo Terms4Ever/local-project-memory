@@ -104,7 +104,7 @@ Databázi nemaž ani nenahrazuj starší kopií, jinak se ztratí novější poz
 Verze 1.2.1 ponechává schéma 2; její změna dokumentace nevyžaduje datovou migraci.
 
 Selhané ověření znamená nevydávat. Od 1.5.5 instalátor zapne místní denní zálohy.
-Při ruční aktualizaci je nutné nainstalovat task_recall.py, daily_backup.py a reconcile.py před
+Při ruční aktualizaci je nutné nainstalovat task_recall.py, work_report.py, daily_backup.py a reconcile.py před
 memory.py. Doporučený postup pro oba hosty je v dokumentu 06.
 
 

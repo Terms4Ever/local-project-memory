@@ -14,7 +14,7 @@ pracovní sada nastroje-prace se sem nepřimíchává.
 Python 3.11+, standardní knihovna, SQLite FTS5. Instalátor je pro Windows.
 `memory.py` obsahuje úložiště i protokol MCP; `install.py` upravuje konfiguraci
 hostů; `transfer.py` obnovuje snapshot; `import_legacy.py` čte staré schéma.
-Testy jsou `test_memory.py`, `test_portability.py`, `test_recall.py` a `test_reliability.py`. Workflow v původním souboru
+Testy jsou `test_memory.py`, `test_portability.py`, `test_recall.py`, `test_reliability.py` a `test_work_report.py`. Workflow v původním souboru
 `.github/workflows/tests.yml` se jmenuje Kontroly a volá i společnou sadu.
 
 ## Doménová pravidla
@@ -39,7 +39,7 @@ Testy jsou `test_memory.py`, `test_portability.py`, `test_recall.py` a `test_rel
 ## Brány před commitem
 
 ```powershell
-py -m unittest -v test_memory test_portability test_recall test_reliability
+py -m unittest -v test_memory test_portability test_recall test_reliability test_work_report
 php ../nastroje/kontrola-readme.php .
 php ../nastroje/kontrola-dokumentace.php .
 php ../nastroje/kontrola-pravidel.php . --online

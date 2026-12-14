@@ -6,7 +6,7 @@ Windows installer · Python standard library · SQLite FTS5 · stdio MCP
 Vlastní lokální paměť pro práci v **Claude Code a Codexu**. Program ukládá
 události přes hooky a nabízí hledání i strukturované poznámky přes MCP server
 `project-memory`. Není to oficiální produkt Anthropic ani OpenAI a není to
-balíček pro jejich plugin marketplace. Verze **1.6.1**.
+balíček pro jejich plugin marketplace. Verze **1.7.0**.
 
 **Tento repozitář obsahuje pouze program a syntetické testy. Neobsahuje žádné
 uživatelské konverzace, databáze paměti, účty ani přihlašovací údaje.**
@@ -19,7 +19,7 @@ Claude Code / Codex musí být již nainstalované a přihlášené zvlášť. J
 verze hosta podporující použitá MCP a hook rozhraní; kompatibilita všech verzí
 desktop aplikací není garantována. macOS/Linux instalátor zatím není podporován.
 
-1. Stáhni **local-project-memory-v1.6.1.zip** z [vydání v1.6.1](https://github.com/Terms4Ever/local-project-memory/releases/tag/v1.6.1)
+1. Stáhni **local-project-memory-v1.7.0.zip** z [vydání v1.7.0](https://github.com/Terms4Ever/local-project-memory/releases/tag/v1.7.0)
    a rozbal ho. Jeho SHA-256 je v přiloženém SHA256SUMS.txt. Pro vývoj lze
    repozitář naklonovat. Program nestahuje ani nepřenáší tvoje staré záznamy.
 2. Pokud chceš přenést i starou paměť, proveď **nejdřív obnovu zálohy** podle
@@ -49,7 +49,7 @@ desktop aplikací není garantována. macOS/Linux instalátor zatím není podpo
    > projektu, nebo session. Zkontroluj čekající události a chyby. Před prací
    > vyhledej související rozhodnutí a po práci ulož stručné předání se zdrojem.
 
-Očekávaná verze: **1.6.1**. Ukládání/hledání nevyžaduje model, API klíč, Chroma
+Očekávaná verze: **1.7.0**. Ukládání/hledání nevyžaduje model, API klíč, Chroma
 ani vzdálenou databázi. Samotný Claude/Codex však dál používá svého poskytovatele
 modelu; kontext předaný modelu není „offline AI“.
 
@@ -81,7 +81,7 @@ py verify_codex.py
 ```
 
 Očekává se pět našich hooků `enabled=true`, `trusted=trusted`, žádné chyby a MCP
-server verze 1.6.1. Pokud hooky nejsou důvěryhodné, nejprve zkontroluj jejich
+server verze 1.7.0. Pokud hooky nejsou důvěryhodné, nejprve zkontroluj jejich
 příkazy a program. Po této kontrole je lze schválit:
 
 ```powershell
@@ -284,3 +284,72 @@ uzavře a počty ve stavu paměti se upraví. Při neshodě zůstávají podklad
 k prohlédnutí. Starší hlášení MCP bez otisku zkontrolujte podle původního
 požadavku a skutečně uložené poznámky. U nových hlášení slouží otisk
 k přiřazení chyby bez ukládání textu poznámky do diagnostiky.
+
+## Přehledy práce v 1.7.0
+
+Po instalaci otevřete nové připojení. Obě aplikace mají stejný nástroj
+`project_memory_report`. Příklady zadání do chatu:
+
+- „Co mám rozdělané v tomto projektu a co je další krok?“
+- „Připrav poradu za posledních sedm dní ze všech registrovaných projektů.“
+- „Ověř aktuálnost podkladů k Mantisu 4321. Uveď soubory a změny revize.“
+
+Příklady v rozbalené složce nebo v adresáři app (tečka značí aktuální složku):
+
+```powershell
+py memory.py report "C:\work\projekt" open --text
+py memory.py report . meeting --all-registered --days 7 --text
+py memory.py report "C:\work\projekt" freshness --task-id 4321
+py memory.py report "C:\work\projekt" freshness --note-id 42
+```
+
+Parametry MCP mají v příkazové řádce místo podtržítek pomlčky a předponu --.
+Rozsah přebírá nástroj z MEMORY_SCOPE. V CLI zadejte existující složku projektu.
+
+- Povinný `mode` je open pro rozdělané a neurčené úkoly, meeting pro poradu,
+  freshness pro ověření podkladů. V CLI je režim druhým pozičním argumentem.
+- Výchozí `all_registered=false` drží jeden projekt nebo chat. Hodnota true
+  sestaví přehled z výslovně registrovaných místních kořenů. Samostatné chaty
+  zůstávají mimo tento souhrn. Nedostupné cesty jsou v poli skipped.
+- `days` volí 1 až 366 místních kalendářních dnů včetně koncového dne
+  `end_date` ve tvaru YYYY-MM-DD. Pro poradu je výchozích sedm dní včetně
+  dneška. Pro dnešek zadejte 1. U ostatních režimů se období nepoužívá.
+- Volitelný `task_id` zúží výběr na jeden Mantis. Volitelný `note_id`
+  ověří konkrétní poznámku v režimu freshness jednoho projektu či chatu.
+- `limit` je 1 až 50 záznamů, výchozí 20, `offset` je od nuly.
+  Další stránka začíná na next_offset. Volba CLI `--text` vypíše český
+  přehled. Výchozí JSON obsahuje také podklady, ID a konkrétní zjištění.
+
+Pro přesné předání přidejte do `project_memory_remember` při kind=handoff
+volitelný objekt `work`. Všechna jeho pole jsou volitelná. Bez něj se vyhodnocuje
+dosavadní text a místní podklady. Příklad části požadavku:
+
+```json
+{"task_id":4321,"kind":"handoff","title":"Export faktur","text":"Výsledek místní kontroly.",
+ "work":{"status":"waiting","summary":"Export prošel zkouškou.",
+ "waiting_for":"Potvrzení kolegy","next_step":"Ověřit import","files":["src/export.py"]}}
+```
+
+- `status` může být open (rozpracováno), waiting (čekání), decision (rozhodnutí),
+  ready (k předání), done (hotovo) nebo unknown (ověřit). Bez stavu se použijí
+  další pole či zřetelné výrazy v textu. Starší volný text může být nepřesný.
+- `summary` je krátký výsledek, `next_step` další krok, `waiting_for` na koho
+  nebo co se čeká a `decision_needed` otázka k rozhodnutí. `key` je stálý název
+  práce bez čísla Mantisu. Jednotlivá textová pole mají nejvýše 500 znaků.
+- `files` je až deset cest relativních ke kořeni projektu. Bez nich se zkusí
+  rozpoznat cesty v poznámce. U samostatného chatu bez kořene jsou neověřené.
+
+Novější datovaný řádek s odkazem na úkol v docs/00-stav-projektu.md
+má přednost před starší poznámkou. Zpracuje se první MiB souboru, zápisy
+stejného data mají být od nejnovějšího. Předání bez jednoznačného čísla
+může zůstat samostatné. Zobrazené ID a řádky slouží k dohledání plného zdroje.
+Souhrn porady je podklad pro další formulaci. Před sdílením zkontrolujte
+citlivé údaje.
+
+Kontrola upozorní na stáří od 30 dnů, změnu obsahu podle času souboru,
+nedostupné soubory, novější poznámky, odlišnou větev či revizi Gitu
+a pozdější commit dotčeného souboru. U SVN porovná jednoznačnou zmínku rN
+se základní revizí souboru v místním wc.db. Stav bez zjištěného rozdílu
+se vztahuje jen k provedeným kontrolám. Aktuální stav v Mantisu, na vzdáleném
+serveru a u zákazníka ověřte samostatně. Při návratu k číslu úkolu proběhne
+lehká kontrola předání, podrobnou kontrolu revizí spouští report.

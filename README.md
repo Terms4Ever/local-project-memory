@@ -24,7 +24,8 @@ na Windows; nejde o oficiální produkt Anthropic ani OpenAI.
 - **Paměť session:** chat bez rozpoznaného projektu má vlastní kontext podle hosta a session ID.
 - **Zachycení práce:** hooky ukládají pokyny, použití nástrojů a předání; disková fronta umožňuje opakovat přerušený zápis.
 - **Úplné záznamy:** celé texty a původní importované řádky, čtení dlouhých záznamů po částech.
-- **Vyhledávání a poznámky:** pět MCP nástrojů pro kontext, hledání, čtení, uložení a stav.
+- **Vyhledávání a poznámky:** šest nástrojů MCP pro kontext, hledání, čtení, uložení, stav a přehledy.
+- **Přehled práce a porady:** vyberte otevřenou práci, výsledky za období nebo kontrolu stáří, souborů a místních revizí. Podklady mají dohledatelný zdroj.
 - **Přenos mezi PC:** soukromý snapshot s výslovným přiřazením projektů k novým cestám.
 - **Instalace pro jeden či oba hosty:** zachovává cizí konfiguraci a vytváří zálohu změn.
 
@@ -57,6 +58,8 @@ modelu; místní úložiště neznamená offline zpracování kontextu modelem.
 ```text
 local-project-memory/
 ├── memory.py                 # databáze, izolace, hooky a MCP
+├── work_report.py            # rozdělaná práce, porady a ověření podkladů
+├── test_work_report.py       # zkoušky přehledů, období a zdrojů
 ├── task_recall.py            # úkoly, opravy a propojení historie
 ├── daily_backup.py           # denní záloha a kontrola integrity
 ├── memory_use.py             # jednorázová kontrola předání v Claude
@@ -104,14 +107,14 @@ musí být nainstalované a přihlášené samostatně. Pro čisté testy účty
 ```powershell
 git clone https://github.com/Terms4Ever/local-project-memory.git
 cd local-project-memory
-py -m unittest -v test_memory test_portability test_recall test_reliability
+py -m unittest -v test_memory test_portability test_recall test_reliability test_work_report
 py install.py --host both
 py memory.py check
 ```
 
 Místo `both` lze zvolit `claude` nebo `codex`. Pokud nemáš příkaz `py`, použij
 `python` s odpovídající verzí. Pro běžnou instalaci lze také stáhnout ZIP
-z [vydání v1.6.1](https://github.com/Terms4Ever/local-project-memory/releases/tag/v1.6.1).
+z [vydání v1.7.0](https://github.com/Terms4Ever/local-project-memory/releases/tag/v1.7.0).
 Balíček obsahuje program, návody a testy; přiložený SHA256SUMS.txt slouží
 ke kontrole staženého ZIPu.
 
