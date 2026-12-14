@@ -20,6 +20,122 @@ def concurrent_hook(args):
     return result['hookSpecificOutput']['additionalContext']
 
 
+class TaskRecallTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.cwd = self.root/'work'
+        self.cwd.mkdir()
+        self.mem = memory.Memory(self.root/'state')
+        self.addCleanup(self.mem.close)
+        self.folder = self.mem.register(str(self.cwd))
+        self.ref = memory.scope_args(str(self.cwd),'synthetic','codex')
+
+    def save(self,title,text,kind='handoff',**kw):
+        return memory.dispatch(self.mem,'project_memory_remember',
+                               dict(self.ref,title=title,text=text,kind=kind,**kw))
+
+    def prompt(self,text,host='codex'):
+        data = dict(cwd=str(self.cwd),session_id='synthetic',prompt=text)
+        return memory.hook(host,'UserPromptSubmit',data,self.mem.home)['hookSpecificOutput']['additionalContext']
+
+    def test_latest_cross_host_exact_task_and_original_request(self):
+        self.prompt('Mantis 4321 initial requirement','claude')
+        self.save('Mantis 4321','old repeated 4321 '*35)
+        self.save('Design','decision marker',kind='decision',task_id=4321)
+        new=self.save('Done','tested a.py; pending deploy',task_id=4321)
+        self.save('Mantis 43210','other task 4321')
+        self.save('Mantis 1234','more recently updated')
+        other=self.root/'other'
+        other.mkdir()
+        self.mem.remember(str(other),'Mantis 4321','foreign secret')
+        for prompt in ('4321','Pokračujeme na 4321.','Mantis #4321','úkol č. 4321'):
+            context=self.prompt(prompt)
+            for expected in ('tested a.py','decision marker','initial requirement'):
+                self.assertIn(expected,context)
+            for wrong in ('other task','foreign secret','more recently updated','old repeated'):
+                self.assertNotIn(wrong,context)
+        result=self.mem.search(self.ref,'Mantis 4321')
+        self.assertEqual(result['entries'][0]['id'],new['id'])
+        for key in ('files','tests','deployment'):
+            self.assertEqual(result['reference_ids'][key],new['id'])
+        with self.assertRaises(ValueError):
+            self.save('Mantis 1234','wrong',task_id=4321)
+        self.assertEqual(self.mem.search(self.ref,'Mantis 9999')['entries'],[])
+        self.assertIn('tested a.py',self.mem.context(self.ref))
+        self.assertIn('tested a.py',self.prompt('Pokračuj'))
+
+    def test_correction_metadata_and_replacement(self):
+        old=self.save('Printing','obsolete instruction','correction',applies_when='tisk sestavy',reason='before')
+        self.save('Printing','updated_printing_rule','correction',applies_when='tisk sestavy',reason='čitelnost',supersedes=old['id'])
+        self.save('Other','ignore')
+        context=self.prompt('Prosím o tisk','claude')
+        self.assertIn('čitelnost',context)
+        self.assertIn('updated_printing_rule',context)
+        self.assertNotIn('obsolete instruction',context)
+        self.assertNotIn('updated_printing_rule',self.mem.context(self.ref,'unrelated garden'))
+
+    def test_explicit_feedback_hook_replay_and_matching(self):
+        data=dict(self.ref,turn_id='repeat',prompt='Zapamatuj si, že export potřebuje kontrolu, protože soubor může být prázdný.')
+        for _ in range(2):
+            memory.record_event(self.mem,memory.prepare_event('codex','UserPromptSubmit',data))
+        self.assertEqual(self.mem.db.execute("SELECT count(*) FROM entries WHERE kind='correction'").fetchone()[0],1)
+        context=self.prompt('Připrav export','claude')
+        self.assertIn('RELEVANT CORRECTIONS',context)
+        self.assertIn('soubor může být prázdný',context)
+        self.assertIsNone(memory.tasks.feedback('Citace: zapamatuj si výjimku'))
+        self.assertIsNone(memory.tasks.feedback('Pamatuj si heslo?'))
+        self.assertEqual(memory.tasks.feedback('Zapamatuj si, že export potřebuje kontrolu.')[1],
+                         'export potřebuje kontrolu.')
+
+    def test_scope_and_task_restrictions(self):
+        self.save('Review','task restricted','correction',task_id=4321,applies_when='build',reason='repro')
+        self.assertNotIn('task restricted',self.mem.context(self.ref,'build pro Mantis 9999'))
+        self.assertIn('task restricted',self.mem.context(self.ref,'Mantis 4321'))
+        private=memory.scope_args(str(self.cwd),'synthetic','codex','session')
+        self.assertNotIn('task restricted',self.mem.context(private,'Mantis 4321'))
+        for value in (True,0,'4321',-1,1000000000):
+            with self.assertRaises(ValueError):
+                self.save('Bad','invalid',task_id=value)
+
+    def test_explicit_folder_link_reversible_and_isolated(self):
+        import subprocess
+        old=self.save('Folder','historicviolet',task_id=4321,request_id='original')
+        subprocess.run(['git','init',str(self.cwd)],check=True,capture_output=True)
+        other=self.root/'different'/'work'
+        subprocess.run(['git','init',str(other)],check=True,capture_output=True)
+        self.assertEqual(self.mem.search(self.ref,'historicviolet')['entries'],[])
+        def link(path,remove=False):
+            return memory.tasks.link_folder(self.mem,str(path),memory.canonical,memory.git_info,memory.write_json_atomic,remove)
+        with self.assertRaises(ValueError):
+            link(other)
+        link(self.cwd)
+        link(self.cwd)
+        self.assertEqual(self.save('Folder','historicviolet',task_id=4321,request_id='original')['id'],old['id'])
+        self.assertEqual(self.mem.read(self.ref,[old['id']])['entries'][0]['body'],'historicviolet')
+        self.assertIn('historicviolet',self.mem.context(self.ref,'4321'))
+        self.assertIn('historicviolet',self.mem.context(self.ref,'violet'))
+        self.assertEqual(len(self.mem.search(self.ref,'historicviolet')['entries']),1)
+        self.assertEqual(len(self.mem.status(self.ref)['visible_project_ids']),2)
+        self.assertEqual(self.mem.search(str(other),'historicviolet')['entries'],[])
+        self.mem.register(str(self.cwd))
+        link(self.cwd,True)
+        with self.assertRaises(ValueError):
+            self.mem.read(self.ref,[old['id']])
+        self.assertEqual(self.mem.search(self.ref,'4321')['entries'],[])
+
+    def test_task_budget_mcp_and_czech_text(self):
+        row=self.save('Stav','Žluťoučký kůň '*1200,task_id=4321)
+        args=dict(self.ref,task_id=4321)
+        value=memory.dispatch(self.mem,'project_memory_context',args)['context']
+        self.assertLessEqual(len(json.dumps(value,ensure_ascii=False).encode()),memory.MAX_CONTEXT_BYTES)
+        self.assertIn('"excerpt":true',value)
+        self.assertIn('MEMORY_SCOPE:',value)
+        result=memory.dispatch(self.mem,'project_memory_search',dict(args,query='kun'))
+        self.assertEqual(result['entries'][0]['id'],row['id'])
+        self.assertNotIn('MANTIS 4321',self.mem.context(self.ref,'cena 4321 Kč'))
+
 class RecallTests(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory()

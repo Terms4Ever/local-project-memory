@@ -6,7 +6,7 @@ Windows installer · Python standard library · SQLite FTS5 · stdio MCP
 Vlastní lokální paměť pro práci v **Claude Code a Codexu**. Program ukládá
 události přes hooky a nabízí hledání i strukturované poznámky přes MCP server
 `project-memory`. Není to oficiální produkt Anthropic ani OpenAI a není to
-balíček pro jejich plugin marketplace. Verze **1.5.5**.
+balíček pro jejich plugin marketplace. Verze **1.6.0**.
 
 **Tento repozitář obsahuje pouze program a syntetické testy. Neobsahuje žádné
 uživatelské konverzace, databáze paměti, účty ani přihlašovací údaje.**
@@ -19,7 +19,7 @@ Claude Code / Codex musí být již nainstalované a přihlášené zvlášť. J
 verze hosta podporující použitá MCP a hook rozhraní; kompatibilita všech verzí
 desktop aplikací není garantována. macOS/Linux instalátor zatím není podporován.
 
-1. Stáhni **local-project-memory-v1.5.5.zip** z [vydání v1.5.5](https://github.com/Terms4Ever/local-project-memory/releases/tag/v1.5.5)
+1. Stáhni **local-project-memory-v1.6.0.zip** z [vydání v1.6.0](https://github.com/Terms4Ever/local-project-memory/releases/tag/v1.6.0)
    a rozbal ho. Jeho SHA-256 je v přiloženém SHA256SUMS.txt. Pro vývoj lze
    repozitář naklonovat. Program nestahuje ani nepřenáší tvoje staré záznamy.
 2. Pokud chceš přenést i starou paměť, proveď **nejdřív obnovu zálohy** podle
@@ -49,7 +49,7 @@ desktop aplikací není garantována. macOS/Linux instalátor zatím není podpo
    > projektu, nebo session. Zkontroluj čekající události a chyby. Před prací
    > vyhledej související rozhodnutí a po práci ulož stručné předání se zdrojem.
 
-Očekávaná verze: **1.5.5**. Ukládání/hledání nevyžaduje model, API klíč, Chroma
+Očekávaná verze: **1.6.0**. Ukládání/hledání nevyžaduje model, API klíč, Chroma
 ani vzdálenou databázi. Samotný Claude/Codex však dál používá svého poskytovatele
 modelu; kontext předaný modelu není „offline AI“.
 
@@ -81,7 +81,7 @@ py verify_codex.py
 ```
 
 Očekává se pět našich hooků `enabled=true`, `trusted=trusted`, žádné chyby a MCP
-server verze 1.5.5. Pokud hooky nejsou důvěryhodné, nejprve zkontroluj jejich
+server verze 1.6.0. Pokud hooky nejsou důvěryhodné, nejprve zkontroluj jejich
 příkazy a program. Po této kontrole je lze schválit:
 
 ```powershell
@@ -230,3 +230,42 @@ Při dočasném zamčení souboru se přístup opakuje. Nedokončené zápisy st
 než hodina hlásí interrupted_writes. Další průchod fronty nebo `py memory.py replay`
 dokončí čitelné události a uloží původní soubory včetně prázdných do interrupted.
 Poškozené soubory zůstanou ve failed ke kontrole.
+
+## Návrat k úkolu a opravy v 1.6.0
+
+Ve správné složce projektu napište například „Pokračujeme na 4321“, „Mantis
+4321“ nebo samotné „4321“. Paměť vybere poslední aktivní předání a podle dostupnosti
+první zaznamenané zadání, další pokyn, rozhodnutí a opravy. Číslo v názvu
+má přednost před vedlejší zmínkou v textu. Staré zápisy se hledají podle
+textu, proto může chybět dřívější požadavek bez čísla. Uložte číslo do předání.
+Když chybí podklady ve zvoleném projektu, zkontrolujte otevřenou složku.
+V samostatném chatu se vyhledává jen jeho historie. Přímý přístup k serveru
+Mantisu není potřeba. Jednotlivé zmínky o nasazení či testech je třeba přečíst
+a ověřit proti aktuálním dokladům.
+
+„Zapamatuj si, že před exportem máme ověřit kódování, protože příjemce používá
+starší systém.“ Takový přímý pokyn na začátku zprávy se během zpracování uloží
+jako připomínka. V podobném požadavku použijte stejné klíčové slovo, například
+„exportem“. Připomínky jsou historické údaje a samy neudělují oprávnění.
+Pokud uživatel poskytl důvod nebo určil situaci, může je agent při zápisu
+oddělit. Rozpoznání volně formulovaných oprav vyžaduje úsudek agenta.
+
+Volitelné parametry nástrojů MCP jsou společné pro obě aplikace po instalaci
+a načtení nového připojení. Bez zadání zůstávají prázdné.
+
+- `task_id` je kladné celé číslo nejvýše o devíti číslicích. V project_memory_remember
+  označí název poznámky, v project_memory_context vybere úkol a v project_memory_search
+  omezí hledání. Pro celý úkol zadejte query jako prázdný řetězec. Pole reference_ids
+  ukazuje na záznamy o souborech, testech, commitu, nasazení a zbývající práci.
+  Celé znění načte project_memory_read. Vyhledávání má omezený počet výsledků.
+- `applies_when` obsahuje klíčová slova pro připomenutí, `reason` vysvětluje důvod.
+  Používají se v project_memory_remember pro druh correction nebo preference.
+  Jinak se hledají slova v názvu a obsahu. Při opravě starého pokynu použijte
+  supersedes s jeho ID. Obecnou zkušenost uložte bez čísla úkolu.
+
+Propojení původně registrované složky po přechodu na Git je místní a volitelné.
+Ve složce aplikace použijte `py memory.py link-folder "C:\work\projekt"` s přesným
+kořenem původní registrace. Zkontrolujte visible_project_ids příkazem
+`py memory.py status "C:\work\projekt"`. Zrušení provede
+`py memory.py unlink-folder "C:\work\projekt"`. Po zrušení se zobrazí jen Git historie.
+Předání do jiné instalace vyžaduje samostatné nastavení na cílovém PC.

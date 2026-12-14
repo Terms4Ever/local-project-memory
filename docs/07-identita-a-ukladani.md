@@ -151,3 +151,17 @@ Položka statusu transcript_results_pending ukazuje dosud nespárované výsledk
 Samotné čekání není potvrzený zápis ani automaticky chyba, volání může dorazit
 později. Staré nepřiřazené případy dostanou jeden nový průchod označený
 result_order_version=1; existující události se při něm neduplikují.
+
+## Propojená historie od verze 1.6.0
+
+Soubor folder-links/<id>.json v místním profilu spojuje konkrétní Git identitu
+s dříve registrovanou složkou. Příkaz kontroluje kořen a skutečný společný
+adresář .git. Při čtení se ověří vazba na původní registraci. Nové záznamy mají
+Git identitu. Staré řádky zůstávají ve své složce. Při výslovném nahrazení
+staré poznámky se stav změní i po odpojení. Worktrees téhož Gitu sdílejí
+propojení. Jiný klon, samostatný chat a archiv mají vlastní identitu.
+Při přenosu na jiný počítač se soubor propojení nekopíruje.
+
+Číslo úkolu se ukládá v názvu a podmínka použití a důvod uvnitř těla poznámky.
+Původní text je přístupný přes ID i v případě krátkého výřezu v kontextu.
+Podrobnosti a příklady obsahuje dokument 06.

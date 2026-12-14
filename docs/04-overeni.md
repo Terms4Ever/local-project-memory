@@ -288,3 +288,13 @@ a izolaci čekajících událostí. Zkouška s více procesy kontroluje všech 3
 Po spuštění nainstalovaného hooku se otevře automatická kopie a přečte událost.
 Samostatné případy ověřují zámek, opakování ve stejný den, zachování ruční kopie,
 sedm posledních záloh a simulované selhání před vytvořením nové kopie.
+
+## Ověření 1.6.0
+
+Testy v test_recall.py používají syntetická data. Ověřují pořadí při návratu
+z druhé aplikace, stejná čísla v jiných projektech, odlišné delší číslo, změnu
+zadání, dlouhý český text, rozhodnutí a zdroje údajů o testech a nasazení.
+Pokrývají také opakovaný pokyn, nahrazení opravy a výběr podle klíčových slov.
+Dočasná složka se po inicializaci Gitu výslovně propojí, vyhledá se původní
+záznam a propojení se zruší. Samostatný klon ani cizí chat ho nesmí převzít.
+Aktuálnost obsahu předání musí ověřit pracující agent podle souborů a revizí.

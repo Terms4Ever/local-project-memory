@@ -238,3 +238,11 @@ novější uložená poznámka. Trvale neplatná pole vyžadují ruční posouze
 Každý zápis má vlastní soubor a při opakování rozhoduje klíč v databázi.
 Denní kopie spouští použití paměti. Uchováváme sedm ověřených kopií mimo
 ruční zálohy, společně pro obě aplikace. Podrobnosti sleduje [issue #6](https://github.com/Terms4Ever/local-project-memory/issues/6).
+
+## R020 - 14. 12. 2026 - Návaznost podle úkolu a připomínek
+
+Při jednoznačném čísle úkolu má přednost poslední aktivní předání k tomuto číslu.
+V kontextu se odkazuje na původní záznamy. Opravy nesou důvod a podmínku
+použití. Propojení složky se stejným Git kořenem vyžaduje místní příkaz,
+je vratné a zachovává identitu i klíč každého řádku. Zůstává schéma 3.
+[Issue #7](https://github.com/Terms4Ever/local-project-memory/issues/7).

@@ -18,6 +18,9 @@ na Windows; nejde o oficiální produkt Anthropic ani OpenAI.
 ## ✨ Hlavní funkce
 
 - **Paměť projektu:** Git worktrees sdílejí poznatky, nezávislé klony zůstávají oddělené.
+- **Návrat k úkolu:** po zadání čísla Mantisu dostane agent nejnovější předání, původní dostupný požadavek a odkazy na podklady.
+- **Připomínky:** konkrétní pokyn „Zapamatuj si“ se uloží k podobné práci a opravy mohou uvádět důvod i klíčová slova.
+- **Přechod na Git:** registrovanou složku lze výslovně propojit se stejným kořenem repozitáře.
 - **Paměť session:** chat bez rozpoznaného projektu má vlastní kontext podle hosta a session ID.
 - **Zachycení práce:** hooky ukládají pokyny, použití nástrojů a předání; disková fronta umožňuje opakovat přerušený zápis.
 - **Úplné záznamy:** celé texty a původní importované řádky, čtení dlouhých záznamů po částech.
@@ -54,6 +57,7 @@ modelu; místní úložiště neznamená offline zpracování kontextu modelem.
 ```text
 local-project-memory/
 ├── memory.py                 # databáze, izolace, hooky a MCP
+├── task_recall.py            # úkoly, opravy a propojení historie
 ├── daily_backup.py           # denní záloha a kontrola integrity
 ├── memory_use.py             # jednorázová kontrola předání v Claude
 ├── install.py                # instalace a návrat konfigurace
@@ -107,7 +111,7 @@ py memory.py check
 
 Místo `both` lze zvolit `claude` nebo `codex`. Pokud nemáš příkaz `py`, použij
 `python` s odpovídající verzí. Pro běžnou instalaci lze také stáhnout ZIP
-z [vydání v1.5.5](https://github.com/Terms4Ever/local-project-memory/releases/tag/v1.5.5).
+z [vydání v1.6.0](https://github.com/Terms4Ever/local-project-memory/releases/tag/v1.6.0).
 Balíček obsahuje program, návody a testy; přiložený SHA256SUMS.txt slouží
 ke kontrole staženého ZIPu.
 

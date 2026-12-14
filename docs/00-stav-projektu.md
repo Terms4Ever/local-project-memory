@@ -1,9 +1,9 @@
 # Stav projektu
 
-Aktualizováno 14. 12. 2026. Verze 1.5.5 přijímá poznámky typu correction,
-odkládá neplatné záznamy k ruční kontrole a obnovuje přerušené zápisy.
-Při práci vzniká až jedna automatická záloha denně pro oba hosty.
-Vydání sleduje [issue #6](https://github.com/Terms4Ever/local-project-memory/issues/6).
+Aktualizováno 14. 12. 2026. Verze 1.6.0 vybírá podklady podle čísla Mantisu
+v rámci projektu nebo samostatného chatu. Připomíná použitelné opravy a dovoluje
+propojit historii registrované složky se stejným kořenem Gitu.
+Vydání sleduje [issue #7](https://github.com/Terms4Ever/local-project-memory/issues/7).
 Číslo aplikace je konstanta VERSION v memory.py. Společný generátor zatím
 Python verzi nečte, proto jeho blok obsahuje pouze údaje, které umí zjistit.
 
