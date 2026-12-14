@@ -18,7 +18,7 @@ neinterpretují. Změna přiřazení neprovádí automatickou migraci starých z
 
 ## Databáze
 
-Verze schématu je SQLite user_version 3. Tabulky:
+Schémata SQLite user_version 3 a 4 mají tyto společné tabulky:
 
 | Tabulka | Účel |
 |---|---|
@@ -165,3 +165,18 @@ Při přenosu na jiný počítač se soubor propojení nekopíruje.
 Číslo úkolu se ukládá v názvu a podmínka použití a důvod uvnitř těla poznámky.
 Původní text je přístupný přes ID i v případě krátkého výřezu v kontextu.
 Podrobnosti a příklady obsahuje dokument 06.
+
+## Formát 4
+
+Při aktivaci vznikne v jedné transakci tabulka output_store a změní se user_version.
+U záznamů typu event je TEXT v entries.body doslovný text, BLOB je 32 bajtů
+SHA-256 původního UTF-8. Output_store uchovává tento klíč, velikost raw_size a
+bezeztrátový payload v zlib. Při čtení aplikace ověří délku i otisk. Běžné
+poznámky zůstávají textové. Přístup k záznamu se nadále vybírá podle scope.
+
+Převod připravuje dávky před zápisovým zámkem. Před změnou porovnává původní
+hodnotu s aktuálním řádkem a otiskem v aktivní indexové projekci. Při souběžné
+změně ponechá novější verzi. Nové indexování používá rozbalené tělo.
+Na závěr proběhne přestavba SQLite příkazem VACUUM. Po přerušení lze compact
+nebo expand spustit znovu. Během převodu jsou čitelné obě podoby obsahu.
+Příkaz check ověří SQLite, vazby a výstupy ve společné tabulce.

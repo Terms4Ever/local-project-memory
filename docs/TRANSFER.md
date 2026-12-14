@@ -127,3 +127,11 @@ neduplikují. Zálohy obsahují soukromá data a nesmějí na GitHub.
 Oprava importu neobnovuje výstup, který chyběl už v původním claude-mem.
 Starší zkrácené nativní hooky vyžadují samostatný doložený původní záznam
 hosta; program neodhadne chybějící obsah.
+
+## Snímky z verze 1.8.0
+
+Příkazy list a restore přijímají i přímou cestu k souboru .sqlite3.gz.
+Program rozbalí obsah do dočasného adresáře, ověří jeho čitelnost a po použití
+dočasný soubor odstraní. Je potřeba místo na rozbalený soubor a při obnově
+na úplnou cílovou kopii. Předchozí nekomprimované soubory zůstávají podporované.
+Pro práci s formátem 4 použijte verzi 1.8.0 nebo kompatibilní novější vydání.

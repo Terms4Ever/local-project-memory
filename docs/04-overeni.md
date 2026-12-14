@@ -6,7 +6,7 @@ Běžné unit testy nepotřebují účty Claude/Codex ani modelový požadavek.
 ## Paměť a přenos
 
 ```powershell
-py -m unittest -v test_memory test_portability test_recall test_reliability test_work_report
+py -m unittest -v test_memory test_portability test_recall test_reliability test_work_report test_storage
 ```
 
 Testy pokrývají oddělení projektů/session/hostů, Git worktrees,
@@ -317,3 +317,13 @@ další rozhodnutí, chybějící a změněné soubory, nepřípustnou cestu, sk
 místní Git commit a syntetickou databázi pracovní kopie SVN s různými revizemi.
 Zkoušejí stránkování, české povely, CLI a schéma šestého nástroje MCP.
 Ověření lokální revize neprokazuje nasazení u zákazníka ani stav serveru.
+
+## Ověření 1.8.0
+
+Testy test_storage.py pokrývají převod databáze 3 na 4, přerušení uprostřed dávkové
+migrace, pokračování, souběžnou změnu původního textu a návrat včetně nových zápisů.
+Kontrolují sdílení totožných výstupů mezi oddělenými chaty, české znaky, všechna
+čtená okna, hledání konce textu a integritu FTS. Další zkoušky ověřují ruční
+kopii obou formátů, obnovu gzip, odmítnutí poškozeného obsahu a zkráceného archivu,
+souběžný zápis během snímku a sedm dnů záloh při změně formátu.
+Velikost výsledku závisí na podílu zpráv, opakování a již komprimovaných dat.

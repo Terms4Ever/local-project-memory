@@ -6,7 +6,7 @@ Windows installer · Python standard library · SQLite FTS5 · stdio MCP
 Vlastní lokální paměť pro práci v **Claude Code a Codexu**. Program ukládá
 události přes hooky a nabízí hledání i strukturované poznámky přes MCP server
 `project-memory`. Není to oficiální produkt Anthropic ani OpenAI a není to
-balíček pro jejich plugin marketplace. Verze **1.7.0**.
+balíček pro jejich plugin marketplace. Verze **1.8.0**.
 
 **Tento repozitář obsahuje pouze program a syntetické testy. Neobsahuje žádné
 uživatelské konverzace, databáze paměti, účty ani přihlašovací údaje.**
@@ -19,7 +19,7 @@ Claude Code / Codex musí být již nainstalované a přihlášené zvlášť. J
 verze hosta podporující použitá MCP a hook rozhraní; kompatibilita všech verzí
 desktop aplikací není garantována. macOS/Linux instalátor zatím není podporován.
 
-1. Stáhni **local-project-memory-v1.7.0.zip** z [vydání v1.7.0](https://github.com/Terms4Ever/local-project-memory/releases/tag/v1.7.0)
+1. Stáhni **local-project-memory-v1.8.0.zip** z [vydání v1.8.0](https://github.com/Terms4Ever/local-project-memory/releases/tag/v1.8.0)
    a rozbal ho. Jeho SHA-256 je v přiloženém SHA256SUMS.txt. Pro vývoj lze
    repozitář naklonovat. Program nestahuje ani nepřenáší tvoje staré záznamy.
 2. Pokud chceš přenést i starou paměť, proveď **nejdřív obnovu zálohy** podle
@@ -49,7 +49,7 @@ desktop aplikací není garantována. macOS/Linux instalátor zatím není podpo
    > projektu, nebo session. Zkontroluj čekající události a chyby. Před prací
    > vyhledej související rozhodnutí a po práci ulož stručné předání se zdrojem.
 
-Očekávaná verze: **1.7.0**. Ukládání/hledání nevyžaduje model, API klíč, Chroma
+Očekávaná verze: **1.8.0**. Ukládání/hledání nevyžaduje model, API klíč, Chroma
 ani vzdálenou databázi. Samotný Claude/Codex však dál používá svého poskytovatele
 modelu; kontext předaný modelu není „offline AI“.
 
@@ -81,7 +81,7 @@ py verify_codex.py
 ```
 
 Očekává se pět našich hooků `enabled=true`, `trusted=trusted`, žádné chyby a MCP
-server verze 1.7.0. Pokud hooky nejsou důvěryhodné, nejprve zkontroluj jejich
+server verze 1.8.0. Pokud hooky nejsou důvěryhodné, nejprve zkontroluj jejich
 příkazy a program. Po této kontrole je lze schválit:
 
 ```powershell
@@ -353,3 +353,40 @@ se základní revizí souboru v místním wc.db. Stav bez zjištěného rozdílu
 se vztahuje jen k provedeným kontrolám. Aktuální stav v Mantisu, na vzdáleném
 serveru a u zákazníka ověřte samostatně. Při návratu k číslu úkolu proběhne
 lehká kontrola předání, podrobnou kontrolu revizí spouští report.
+
+## Přechod na 1.8.0 a místo na disku
+
+První instalace přes install.py založí formát 4. Při aktualizaci stávající
+instalace ukončete ostatní zápisy, zazálohujte adresář app a před převodem
+vytvořte samostatnou kopii databáze. Pro oba hosty použijte v rozbalené složce:
+
+```powershell
+py memory.py backup
+py install.py --host both --enable-reconciliation
+py memory.py compact
+py memory.py check
+py memory.py daily-backup
+py verify_codex.py
+```
+
+Otevřete nové připojení v obou aplikacích. Příkaz compact je jednorázový
+převod starší paměti. Při přerušení ho lze zopakovat. Závěrečné uvolnění místa
+může na chvíli pozdržet zápisy. Předem zajistěte místo podle dokumentu 02.
+Při problému ověřte stav a zpracujte čekající události příkazem replay.
+
+Ve formátu 4 se výstupy typu event od 4 096 bajtů komprimují při úspoře
+větší než 128 bajtů. Shodné výstupy dostanou stejný odkaz na obsah.
+Tyto prahy jsou součást programu, platí pro oba hosty. Ve výstupu
+project_memory_status jsou schema a storage s počtem jedinečných výstupů
+a velikostmi. Celkový soubor obsahuje také vyhledávací index a ostatní tabulky.
+Záznamy s odkazem zobrazí v úplnosti program 1.8.0. Před použitím starší
+aplikace spusťte v 1.8.0 při zastavených zápisech `py memory.py expand` a
+`py memory.py check`. Výsledkem musí být schéma 3.
+
+Denní kopie ve formátu 4 je v backups/daily jako YYYY-MM-DD.sqlite3.gz.
+Záloha drží jeden konzistentní snímek i při souběžném zápisu. Před zveřejněním
+se ověří databáze a porovná SHA-256 originálu s rozbaleným obsahem. Starší
+formát používá příponu .sqlite3. Oba formáty se počítají společně za sedm dní
+používání. Během převodu může ve stejný den existovat i původní kopie.
+Ruční příkaz backup stále vytváří SQLite soubor. Při obnově použijte transfer.py
+z této verze a prázdnou cílovou složku. Záloha může obsahovat soukromé údaje.

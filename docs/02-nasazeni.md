@@ -104,7 +104,7 @@ Databázi nemaž ani nenahrazuj starší kopií, jinak se ztratí novější poz
 Verze 1.2.1 ponechává schéma 2; její změna dokumentace nevyžaduje datovou migraci.
 
 Selhané ověření znamená nevydávat. Od 1.5.5 instalátor zapne místní denní zálohy.
-Při ruční aktualizaci je nutné nainstalovat task_recall.py, work_report.py, daily_backup.py a reconcile.py před
+Při ruční aktualizaci je nutné nainstalovat reconcile.py, output_storage.py, snapshot_archive.py, task_recall.py, work_report.py a daily_backup.py před
 memory.py. Doporučený postup pro oba hosty je v dokumentu 06.
 
 
@@ -182,3 +182,14 @@ bez duplicity. Nové hooky používají opravu ihned, otevřené chaty se neukon
 
 Případný návrat obnovuje program; novější paměť se nepřepisuje snapshotem.
 Starý pracovník doplňování opačné pořadí nepodporuje, pomocné tabulky ignoruje.
+
+## Přechod na 1.8.0
+
+Nejprve záloha a zkouška v odděleném profilu podle dokumentu 06. Všechny
+procesy včetně dlouho běžících připojení MCP musí před používáním formátu 4
+načíst program 1.8.0. Instalátor vytvoří formát 4 pro novou databázi.
+Starou formu 3 lze číst i před převodem. Příkaz compact počítá s volným místem
+alespoň trojnásobku aktuální velikosti souboru a rezervou 64 MiB. Při zvětšování
+na původní formát zajistěte místo i na celou rozbalenou databázi a její přestavbu.
+Před rollback-index či návratem ke staršímu programu proveďte expand a check.
+Znovu ověřte číslo schématu. Nepřepisujte mezitím uložené poznámky starou kopií.

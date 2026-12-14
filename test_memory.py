@@ -479,7 +479,9 @@ sys.stdin.readline()
             time.sleep(0.1)
         state = json.loads(status_file.read_bytes())
         self.assertTrue(Path(state['path']).is_file(), state)
-        with contextlib.closing(sqlite3.connect(state['path'])) as snapshot:
+        import snapshot_archive
+        self.assertEqual(state['format'],'gzip')
+        with snapshot_archive.unpack(state['path']) as raw, contextlib.closing(sqlite3.connect(raw)) as snapshot:
             self.assertEqual(snapshot.execute('SELECT count(*) FROM entries').fetchone()[0],1)
 
     def test_full_unicode_hook_payload_and_paged_reads(self):

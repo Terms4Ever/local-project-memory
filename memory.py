@@ -24,7 +24,9 @@ import task_recall as tasks
 
 import work_report
 
-VERSION = '1.7.0'
+import output_storage
+
+VERSION = '1.8.0'
 MAX_BODY = 24000
 MAX_READ_CHARS = 24000
 MAX_CONTEXT_CHARS = 5000
@@ -195,7 +197,7 @@ class Memory:
         self.home.mkdir(parents=True, exist_ok=True)
         self.db_path = self.home/'memory.sqlite3'
         self.db = sqlite3.connect(self.db_path, timeout=timeout, isolation_level=None)
-        self.db.row_factory = sqlite3.Row
+        self.db.row_factory = output_storage.entry_row
         self.db.execute('PRAGMA foreign_keys=ON')
         self.db.execute('PRAGMA synchronous=FULL')
         fresh = self.db.execute('PRAGMA user_version').fetchone()[0] == 0
@@ -220,7 +222,7 @@ class Memory:
                     INSERT INTO entries_fts(rowid,title,body) VALUES(new.id,new.title,new.body);
                     END''')
                 self.db.execute('PRAGMA user_version=3')
-        if self.db.execute('PRAGMA user_version').fetchone()[0] != 3:
+        if output_storage.version(self.db) not in (3,4):
             raise ValueError('Unsupported database schema; no migration attempted.')
         # Additive diagnostics do not change the 1.3.x reader/writer contract.
         self.db.execute('''CREATE TABLE IF NOT EXISTS memory_diagnostics (
@@ -293,10 +295,11 @@ class Memory:
                session=None, cwd=None, source_hash=None, supersedes=None, git=None):
         clean = safe_text(body)
         original_hash = source_hash or digest(clean)
+        stored = output_storage.save_body(self.db,kind,clean)
         self.db.execute('''INSERT OR IGNORE INTO entries
             (project_id,kind,title,body,created_at,source,source_key,source_hash,session_id,cwd,truncated,supersedes,branch,git_commit)
             VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
-            (project_id,kind,safe_text(title)[:300],clean,created or now(),source,key,
+            (project_id,kind,safe_text(title)[:300],stored,created or now(),source,key,
              original_hash,session,cwd,0,supersedes,(git or {}).get('branch'),(git or {}).get('commit')))
         row = self.db.execute('SELECT * FROM entries WHERE source=? AND source_key=?',(source,key)).fetchone()
         if row['project_id'] != project_id or row['source_hash'] != original_hash:
@@ -573,7 +576,7 @@ class Memory:
                 'pending_events':len(list((self.home/'pending').glob('*.json'))),
                 'failed_replays':len(list((self.home/'failed').glob('*.json'))),
                 'last_error_file':str(self.home/'last-error.json') if (self.home/'last-error.json').exists() else None,
-                'automatic_ai_summary':False,'schema':3,
+                'automatic_ai_summary':False,'schema':output_storage.version(self.db),'storage':output_storage.info(self.db),
                 'incomplete_entries':self.db.execute('SELECT count(*) FROM entries'+where+(' AND' if where else ' WHERE')+' truncated<>0',args).fetchone()[0]}
 
     def backup(self):
@@ -922,7 +925,7 @@ def main():
     q=sub.add_parser('search');q.add_argument('cwd');q.add_argument('query')
     q=sub.add_parser('archive-search');q.add_argument('legacy_name');q.add_argument('query')
     q=sub.add_parser('hook');q.add_argument('platform',choices=['claude','codex']);q.add_argument('event')
-    for name in ('serve','replay','backup','daily-backup','check','optimize','rollback-index'):sub.add_parser(name)
+    for name in ('serve','replay','backup','daily-backup','check','optimize','rollback-index','compact','expand'):sub.add_parser(name)
     q=sub.add_parser('reconcile');q.add_argument('--seconds',type=float,default=8)
     a=p.parse_args()
     if a.cmd=='hook':
@@ -961,8 +964,10 @@ def main():
         elif a.cmd=='reconcile':
             config=json.loads((mem.home/'reconcile-config.json').read_text(encoding='utf8'))
             result=reconcile.run(mem,sys.modules[__name__],config,seconds=a.seconds)
+        elif a.cmd in ('compact','expand'):
+            result = output_storage.convert(mem, expanding=a.cmd=='expand')
         elif a.cmd=='rollback-index':result=search_index.rollback(mem.db)
-        elif a.cmd=='check':result={'integrity':mem.db.execute('PRAGMA integrity_check').fetchone()[0],'foreign_keys':[list(r) for r in mem.db.execute('PRAGMA foreign_key_check')]}
+        elif a.cmd=='check':result={'verified_outputs':output_storage.validate(mem.db),'integrity':mem.db.execute('PRAGMA integrity_check').fetchone()[0],'foreign_keys':[list(r) for r in mem.db.execute('PRAGMA foreign_key_check')]}
         print(json.dumps(result,ensure_ascii=False,indent=2));return 0
 
 if __name__=='__main__':sys.exit(main())

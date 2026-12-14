@@ -1,9 +1,9 @@
 # Stav projektu
 
-Aktualizováno 14. 12. 2026. Verze 1.7.0 připraví přehled rozdělané práce,
-podklady pro poradu a kontrolu aktuálnosti. Využívá záznamy obou aplikací
-a dostupnou místní dokumentaci, soubory a revize.
-Vydání sleduje [issue #9](https://github.com/Terms4Ever/local-project-memory/issues/9).
+Aktualizováno 14. 12. 2026. Verze 1.8.0 komprimuje větší výstupy, sdílí shodný
+obsah mezi záznamy a ověřuje denní archivy. Nová instalace začíná ve schématu 4.
+Existující databáze ve verzi 3 vyžaduje samostatný převod podle dokumentu 06.
+Vydání sleduje [issue #10](https://github.com/Terms4Ever/local-project-memory/issues/10).
 Číslo aplikace je konstanta VERSION v memory.py. Společný generátor zatím
 Python verzi nečte, proto jeho blok obsahuje pouze údaje, které umí zjistit.
 

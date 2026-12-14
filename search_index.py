@@ -129,6 +129,8 @@ def optimize(db,progress=None,batch=40):
 
 def rollback(db):
     """Explicit rollback; rebuilds old FTS from current data, never an old backup."""
+    if db.execute('PRAGMA user_version').fetchone()[0] == 4:
+        raise ValueError('Run expand before rolling back the text index.')
     if not state(db) or state(db)['stage']!='ready':return state(db)
     with transaction(db):
         db.execute('DROP TRIGGER search_documents_ai')

@@ -12,6 +12,8 @@ import sys
 import time
 
 from reconcile import worker_lock
+import output_storage
+import snapshot_archive
 
 
 def enabled(home):
@@ -33,7 +35,7 @@ def kick(home):
     if not state.get('enabled'):
         return
     today = dt.date.today().isoformat()
-    if state.get('date') == today and (home/'backups'/'daily'/f'{today}.sqlite3').exists():
+    if state.get('date') == today and state.get('path') and Path(state['path']).is_file():
         return
     if time.time() < state.get('retry_after', 0):
         return
@@ -47,22 +49,36 @@ def kick(home):
 
 
 def snapshot(mem, target):
-    temporary = target.with_suffix('.partial')
+    temporary = target.parent/'snapshot.partial'
+    packed = target.parent/'snapshot.partial.gz'
+    packed.unlink(missing_ok=True)
     # The daily lock excludes other writers. A killed backup may leave SQLite sidecars.
     for suffix in ('', '-journal', '-wal', '-shm'):
         Path(str(temporary) + suffix).unlink(missing_ok=True)
     required = mem.db.execute('PRAGMA page_count').fetchone()[0] * mem.db.execute('PRAGMA page_size').fetchone()[0]
-    if shutil.disk_usage(target.parent).free < required + 64 * 1024**2:
+    if shutil.disk_usage(target.parent).free < required * 2 + 64 * 1024**2:
         raise OSError('Insufficient free space for daily snapshot')
     try:
         with contextlib.closing(sqlite3.connect(temporary)) as dest:
-            mem.db.backup(dest, pages=1024)
+            # Pin one consistent read snapshot so active writers do not restart the backup.
+            mem.db.execute('BEGIN')
+            try:
+                mem.db.execute('SELECT max(id) FROM entries').fetchone()
+                mem.db.backup(dest, pages=1024)
+            finally:
+                mem.db.execute('ROLLBACK')
             dest.execute('PRAGMA journal_mode=DELETE')
+            output_storage.validate(dest)
             if dest.execute('PRAGMA integrity_check').fetchone()[0] != 'ok' or dest.execute('PRAGMA foreign_key_check').fetchone():
                 raise sqlite3.DatabaseError('Daily snapshot failed validation')
-        os.replace(temporary, target)
+        if target.suffix=='.gz':
+            snapshot_archive.compress(temporary,packed)
+            os.replace(packed,target)
+        else:
+            os.replace(temporary,target)
     finally:
         temporary.unlink(missing_ok=True)
+        packed.unlink(missing_ok=True)
 
 
 def run(mem, write_status):
@@ -72,17 +88,22 @@ def run(mem, write_status):
         if not acquired:
             return {'busy': True}
         today = dt.date.today().isoformat()
-        target = folder/f'{today}.sqlite3'
+        suffix = '.sqlite3.gz' if output_storage.version(mem.db)==4 else '.sqlite3'
+        target = folder/(today+suffix)
         try:
             folder.mkdir(parents=True, exist_ok=True)
             if status(mem.home).get('date') != today or not target.exists():
                 snapshot(mem, target)
-            copies = sorted(path for path in folder.glob('*.sqlite3')
-                            if re.fullmatch(r'[0-9]{4}-[0-9]{2}-[0-9]{2}', path.stem)
-                            and path.is_file() and not path.is_symlink())
-            for old in [path for path in copies if path != target][:-6]:
-                old.unlink()
+            copies = {}
+            for path in folder.glob('*.sqlite3*'):
+                match = re.fullmatch(r'([0-9]{4}-[0-9]{2}-[0-9]{2})\.sqlite3(?:\.gz)?', path.name)
+                if match and path.is_file() and not path.is_symlink():
+                    copies.setdefault(match[1], []).append(path)
+            for day in sorted(key for key in copies if key != today)[:-6]:
+                for old in copies[day]:
+                    old.unlink()
             result = {'date': today, 'path': str(target), 'bytes': target.stat().st_size,
+                      'format':'gzip' if suffix.endswith('.gz') else 'sqlite',
                       'retained': min(7, len(copies))}
             write_status(state_file, result)
             return result

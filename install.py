@@ -11,6 +11,7 @@ import sys
 import tomllib
 import uuid
 from memory import Memory, VERSION, write_json_atomic
+import output_storage
 
 EVENTS=('SessionStart','UserPromptSubmit','PostToolUse','Stop','SubagentStop')
 
@@ -23,7 +24,7 @@ def setup(home=None,user=None,hosts=('claude','codex'),enable_reconciliation=Fal
     app=home/'app';app.mkdir(parents=True,exist_ok=True)
     source=Path(__file__).resolve().parent
     # Publish dependencies before the entry point; hooks may run during updates.
-    for name in ('work_report.py','task_recall.py','daily_backup.py','memory_use.py','search_index.py','reconcile.py','import_legacy.py','repair_legacy.py','install.py','README.md','verify_codex.py','verify_session.py','transfer.py','memory.py'):
+    for name in ('snapshot_archive.py','output_storage.py','work_report.py','task_recall.py','daily_backup.py','memory_use.py','search_index.py','reconcile.py','import_legacy.py','repair_legacy.py','install.py','README.md','verify_codex.py','verify_session.py','transfer.py','memory.py'):
         p=source/name
         if p.exists() and p.resolve()!=(app/name).resolve():
             temporary=app/(name+'.'+uuid.uuid4().hex+'.tmp')
@@ -34,7 +35,13 @@ def setup(home=None,user=None,hosts=('claude','codex'),enable_reconciliation=Fal
         if p.resolve()!=dest.resolve():
             dest.parent.mkdir(parents=True,exist_ok=True)
             shutil.copy2(p,dest)
-    mem=Memory(home);mem.close()
+    fresh = not (home/'memory.sqlite3').exists()
+    mem=Memory(home)
+    try:
+        if fresh:
+            output_storage.enable(mem.db)
+    finally:
+        mem.close()
     records=[];plans=[];originals={}
     batch=home/'config-backups'/(dt.datetime.now().strftime('%Y%m%d-%H%M%S')+'-'+uuid.uuid4().hex[:6])
     batch.mkdir(parents=True,exist_ok=True)

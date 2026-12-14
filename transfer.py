@@ -7,11 +7,13 @@ from pathlib import Path
 import sqlite3
 import uuid
 import search_index
+import snapshot_archive
+import output_storage
 from memory import Memory
 
 def inventory(snapshot):
-    source=Path(snapshot).resolve(strict=True)
-    with contextlib.closing(sqlite3.connect(source.as_uri()+'?mode=ro',uri=True)) as db:
+    with snapshot_archive.unpack(snapshot) as source, contextlib.closing(
+            sqlite3.connect(source.as_uri()+'?mode=ro',uri=True)) as db:
         db.row_factory=sqlite3.Row
         return [dict(row) for row in db.execute('''SELECT p.id,p.name,p.root,p.identity,
             count(e.id) AS entries FROM projects p LEFT JOIN entries e ON e.project_id=p.id
@@ -27,7 +29,8 @@ def restore(snapshot,home,mapping=None):
     temp=home/('restore-'+uuid.uuid4().hex+'.sqlite3')
     mapping=mapping or {}
     try:
-        with contextlib.closing(sqlite3.connect(source.as_uri()+'?mode=ro',uri=True)) as src:
+        with snapshot_archive.unpack(source) as raw, contextlib.closing(
+                sqlite3.connect(raw.as_uri()+'?mode=ro',uri=True)) as src:
             with contextlib.closing(sqlite3.connect(temp)) as dst:src.backup(dst)
         # Use a separate staging directory so Memory can validate/migrate normally.
         staging=home/('restore-stage-'+uuid.uuid4().hex)
@@ -36,6 +39,7 @@ def restore(snapshot,home,mapping=None):
         os.replace(temp,staged)
         try:
             with contextlib.closing(Memory(staging)) as mem:
+                output_storage.validate(mem.db)
                 if mem.db.execute('PRAGMA integrity_check').fetchone()[0]!='ok':
                     raise ValueError('Snapshot failed integrity check.')
                 projects=[dict(row) for row in mem.db.execute('SELECT * FROM projects')]

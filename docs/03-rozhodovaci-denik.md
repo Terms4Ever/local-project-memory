@@ -265,3 +265,12 @@ Mantisu nebo stabilní klíč. Starší texty se vyhodnocují opatrně. Podklad
 bez jistého výsledku se označí k ověření. Nové údaje předání jsou součástí
 obsahu poznámky a jejího otisku. Schéma databáze zůstává 3.
 [Issue #9](https://github.com/Terms4Ever/local-project-memory/issues/9).
+
+## R023 - 14. 12. 2026 - Sdílené výstupy a denní archivy
+
+V [issue #10](https://github.com/Terms4Ever/local-project-memory/issues/10) jsme zvolili
+bezeztrátový převod velkých událostí. Účetní jednotkou historie zůstává původní
+záznam s vlastním ID, projektem, chatem, datem a zdrojovým klíčem. Pouze velké
+tělo může odkazovat na společná data v téže databázi. Převod je vratný.
+Den je pro střídání záloh společný starému SQLite souboru i novému archivu.
+Ruční kopie zůstávají samostatné. Řešení je místní pro jeden počítač.

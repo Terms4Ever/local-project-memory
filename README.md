@@ -23,6 +23,7 @@ na Windows; nejde o oficiální produkt Anthropic ani OpenAI.
 - **Přechod na Git:** registrovanou složku lze výslovně propojit se stejným kořenem repozitáře.
 - **Paměť session:** chat bez rozpoznaného projektu má vlastní kontext podle hosta a session ID.
 - **Zachycení práce:** hooky ukládají pokyny, použití nástrojů a předání; disková fronta umožňuje opakovat přerušený zápis.
+- **Úsporné ukládání:** velké výstupy se komprimují, stejné obsahy sdílejí jednu kopii a denní zálohy lze obnovit z gzip. U stávající instalace spusťte po záloze převod podle dokumentu 06.
 - **Úplné záznamy:** celé texty a původní importované řádky, čtení dlouhých záznamů po částech.
 - **Vyhledávání a poznámky:** šest nástrojů MCP pro kontext, hledání, čtení, uložení, stav a přehledy.
 - **Přehled práce a porady:** vyberte otevřenou práci, výsledky za období nebo kontrolu stáří, souborů a místních revizí. Podklady mají dohledatelný zdroj.
@@ -61,6 +62,9 @@ local-project-memory/
 ├── work_report.py            # rozdělaná práce, porady a ověření podkladů
 ├── test_work_report.py       # zkoušky přehledů, období a zdrojů
 ├── task_recall.py            # úkoly, opravy a propojení historie
+├── output_storage.py         # komprese a ověření obsahu událostí
+├── snapshot_archive.py       # ověřené archivy denních záloh
+├── test_storage.py           # testy převodu, čtení a obnovy
 ├── daily_backup.py           # denní záloha a kontrola integrity
 ├── memory_use.py             # jednorázová kontrola předání v Claude
 ├── install.py                # instalace a návrat konfigurace
@@ -107,14 +111,14 @@ musí být nainstalované a přihlášené samostatně. Pro čisté testy účty
 ```powershell
 git clone https://github.com/Terms4Ever/local-project-memory.git
 cd local-project-memory
-py -m unittest -v test_memory test_portability test_recall test_reliability test_work_report
+py -m unittest -v test_memory test_portability test_recall test_reliability test_work_report test_storage
 py install.py --host both
 py memory.py check
 ```
 
 Místo `both` lze zvolit `claude` nebo `codex`. Pokud nemáš příkaz `py`, použij
 `python` s odpovídající verzí. Pro běžnou instalaci lze také stáhnout ZIP
-z [vydání v1.7.0](https://github.com/Terms4Ever/local-project-memory/releases/tag/v1.7.0).
+z [vydání v1.8.0](https://github.com/Terms4Ever/local-project-memory/releases/tag/v1.8.0).
 Balíček obsahuje program, návody a testy; přiložený SHA256SUMS.txt slouží
 ke kontrole staženého ZIPu.
 
