@@ -22,6 +22,99 @@ class ReliabilityTests(unittest.TestCase):
 
     def tearDown(self):self.mem.close();self.tmp.cleanup()
 
+    def failed_attempt(self):
+        args = dict(self.scope, title='Synthetic note', text='Complete text', kind='handoff',
+                    platform='windows', task_id='without-ticket', request_id='synthetic-retry')
+        call = dict(platform='claude', sid='synthetic-session', cwd=str(self.cwd), id='recover-one',
+                    name='project_memory_remember', input=args, timestamp='2026-10-28T10:00:00Z')
+        with self.assertRaises(ValueError) as error:
+            memory.dispatch(self.mem,call['name'],args)
+        result = {'isError':True,'content':[{'type':'text','text':str(error.exception)}]}
+        reconcile.preserve_failure(self.mem,memory,'fixture',call,result,True)
+        retry = next((self.mem.home/'transcript-retry').glob('*.json'))
+        reconcile.diagnostic(self.mem,memory,'fixture',call['id']+': invalid task')
+        reconcile.diagnostic(self.mem,memory,str(retry),'invalid task')
+        return call, result
+
+    def successful_retry(self, call, **changes):
+        args = dict(call['input'],platform='claude')
+        args.pop('task_id')
+        return memory.dispatch(self.mem,call['name'],dict(args,**changes))
+
+    def test_confirmed_retry_clears_only_related_diagnostics(self):
+        call, result = self.failed_attempt()
+        with self.assertRaises(ValueError):
+            memory.dispatch(self.mem,call['name'],dict(call['input'],request_id='different'))
+        saved = self.successful_retry(call)
+        config = {'since':'2026-10-26','roots':{}}
+        for _ in range(2):
+            self.assertEqual(reconcile.run(self.mem,memory,config)['recovered'],0)
+        self.assertEqual(reconcile.recover_tool(self.mem,memory,call,result,True),0)
+        state = self.mem.status()
+        self.assertEqual(state['transcript_retries'],0)
+        self.assertEqual(state['transcript_rejected'],0)
+        self.assertEqual(len(state['unresolved_diagnostics']),1)
+        self.assertEqual(state['unresolved_diagnostics'][0]['id'],4)
+        self.assertEqual([r[0] for r in self.mem.db.execute('SELECT id FROM entries')],[saved['id']])
+
+    def test_old_untagged_error_and_unrelated_retry_stay_visible(self):
+        call, result = self.failed_attempt()
+        self.successful_retry(call)
+        self.mem.db.execute("UPDATE memory_diagnostics SET message='legacy validation error' WHERE stage='mcp'")
+        reconcile.diagnostic(self.mem,memory,'fixture','recover-one-extra: invalid task')
+        reconcile.run(self.mem,memory,{'since':'2026-10-26','roots':{}})
+        self.assertEqual({e['message'] for e in self.mem.status()['unresolved_diagnostics']},
+                         {'legacy validation error','recover-one-extra: invalid task'})
+        self.assertEqual(self.mem.status()['transcript_retries'],0)
+
+    def test_receipt_check_recovers_after_interrupted_cleanup(self):
+        call, _ = self.failed_attempt()
+        saved = self.successful_retry(call)
+        config = {'since':'2026-10-26','roots':{}}
+        with patch.object(reconcile,'resolve_retry',side_effect=OSError('interrupted')):
+            reconcile.run(self.mem,memory,config)
+        self.assertEqual(self.mem.status()['transcript_retries'],1)
+        reconcile.run(self.mem,memory,config)
+        self.assertEqual(self.mem.status()['unresolved_diagnostics'],[])
+        self.assertEqual(self.mem.status()['transcript_retries'],0)
+        self.assertEqual(self.mem.read(self.scope,[saved['id']])['entries'][0]['body'],'Complete text')
+
+    def test_invalid_attempt_waits_for_later_success(self):
+        call, _ = self.failed_attempt()
+        config = {'since':'2026-10-26','roots':{}}
+        reconcile.run(self.mem,memory,config)
+        self.assertEqual(self.mem.status()['transcript_retries'],0)
+        self.assertEqual(self.mem.status()['transcript_rejected'],1)
+        with patch.object(reconcile,'recover_tool',side_effect=AssertionError('replayed invalid note')):
+            reconcile.run(self.mem,memory,config)
+        self.successful_retry(call)
+        reconcile.run(self.mem,memory,config)
+        self.assertEqual(self.mem.status()['transcript_rejected'],0)
+        self.assertEqual(self.mem.status()['unresolved_diagnostics'],[])
+
+    def test_confirmation_refuses_foreign_scope_or_different_payload(self):
+        call, result = self.failed_attempt()
+        self.successful_retry(call)
+        other = self.root/'foreign'
+        other.mkdir()
+        for change in (dict(title='Other'),dict(text='Other'),dict(session_id='foreign'),
+                       dict(platform='codex'),dict(cwd=str(other)),dict(kind='fact'),
+                       dict(supersedes=88),dict(task_id=42),dict(request_id='different')):
+            with self.subTest(change=change):
+                changed = dict(call,input=dict(call['input'],**change))
+                with self.assertRaises(ValueError):
+                    reconcile.recover_tool(self.mem,memory,changed,result,True)
+        self.assertEqual(len(self.mem.status()['unresolved_diagnostics']),3)
+        self.assertEqual(self.mem.db.execute('SELECT COUNT(*) FROM entries').fetchone()[0],1)
+
+    def test_valid_existing_note_is_not_reconstructed_twice(self):
+        call, _ = self.failed_attempt()
+        self.successful_retry(call)
+        valid = dict(call['input'],platform='claude')
+        valid.pop('task_id')
+        self.assertEqual(reconcile.recover_tool(self.mem,memory,dict(call,input=valid),'failed',True),0)
+        self.assertEqual(self.mem.db.execute('SELECT count(*) FROM entries').fetchone()[0],1)
+
     def test_correction_retry_preserves_newer_handoff(self):
         args = dict(self.scope, title='same', text='old', kind='correction')
         current = self.mem.remember(self.scope, 'same', 'new', kind='handoff')

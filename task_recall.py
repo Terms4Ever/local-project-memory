@@ -14,7 +14,7 @@ TASK = re.compile(r'\b(?:mantis(?:u)?|ukol(?:u|y)?|ticket|pozadavek|pokra\w*\s+(
                   r'[\s:/\\-]*(?:c\.?\s*)?#?\s*0*([1-9][0-9]{0,8})\b')
 NUMBER = re.compile(r'(?<![\w.])#?([1-9][0-9]{3,8})(?![\w]|\.\d)')
 TASK_FIELD = {'task_id': {'type': 'integer', 'minimum': 1, 'maximum': 999999999,
-                          'description': 'Exact Mantis issue in this scope. Use for handoffs and corrections.'}}
+                          'description': 'Positive integer Mantis issue only. Omit for work without a Mantis number.'}}
 LESSON_FIELDS = {
     'reason': {'type': 'string', 'description': 'Why the user corrected this, if known.'},
     'applies_when': {'type': 'string', 'description': 'Concrete keywords for when to recall this correction.'}

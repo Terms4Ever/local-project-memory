@@ -22,7 +22,7 @@ import memory_use
 
 import task_recall as tasks
 
-VERSION = '1.6.0'
+VERSION = '1.6.1'
 MAX_BODY = 24000
 MAX_READ_CHARS = 24000
 MAX_CONTEXT_CHARS = 5000
@@ -183,6 +183,10 @@ def replacement_id(value):
     return value
 
 
+def note_fingerprint(title, text, kind, supersedes):
+    return digest(json.dumps([title, text, kind, supersedes], ensure_ascii=False))
+
+
 class Memory:
     def __init__(self, home=None, timeout=6):
         self.home = Path(home or os.environ.get('PROJECT_MEMORY_HOME', Path.home()/'.project-memory')).resolve()
@@ -330,7 +334,7 @@ class Memory:
         session = cwd.get('session_id') if isinstance(cwd, dict) else None
         key = request_id or str(uuid.uuid4())
         visible = tasks.visible_ids(self, project)
-        fingerprint = digest(json.dumps([title,text,kind,supersedes],ensure_ascii=False))
+        fingerprint = note_fingerprint(title, text, kind, supersedes)
         with self.transaction():
             old_result = self.db.execute('SELECT * FROM entries WHERE source=? AND source_key=?',('note',key)).fetchone()
             if old_result:
@@ -795,7 +799,7 @@ TOOLS=[
 SCOPE_PROPERTIES={
     'cwd':{'type':'string','description':'Absolute working directory, if supplied by the host.'},
     'session_id':{'type':'string','minLength':1,'maxLength':512},
-    'platform':{'type':'string','enum':['claude','codex']},
+    'platform':{'type':'string','enum':['claude','codex'],'description':'Host from MEMORY_SCOPE, never the operating system.'},
     'scope':{'type':'string','enum':['auto','project','session'],
              'description':'Copy MEMORY_SCOPE from the hook. auto: Git/registered folder, otherwise session. session: isolated even with technical cwd. project: explicit folder.'},
 }
@@ -840,8 +844,10 @@ def dispatch(mem,name,args):
     except Exception as e:
         # Unlike hook replay errors, API validation failures previously vanished
         # from health status. Keep only the error, never raw arguments/secrets.
+        marker = reconcile.attempt_marker(sys.modules[__name__], args) if name=='project_memory_remember' else ''
+        message = safe_text(str(e))[:700-len(marker)] + marker
         mem.db.execute('INSERT INTO memory_diagnostics(created_at,stage,tool,message) VALUES(?,?,?,?)',
-                       (now(),'mcp',str(name)[:100],safe_text(str(e))[:700]))
+                       (now(),'mcp',str(name)[:100],message))
         raise
 
 

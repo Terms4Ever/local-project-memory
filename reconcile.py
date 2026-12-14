@@ -81,7 +81,14 @@ def preserve_failure(mem,m,path,call,result,error):
 
 
 def prepare_note(mem,m,platform,sid,cwd,tool_id,args,created):
-    args=m.normalize_tool_args(args)
+    try:
+        args = m.normalize_tool_args(args)
+    except ValueError as error:
+        if isinstance(args, dict) and 'task_id' in args:
+            raise InvalidNote(str(error)) from error
+        raise
+    if args.get('platform', platform) not in ('claude', 'codex'):
+        raise InvalidNote('Invalid note platform. Expected claude or codex.')
     # Missing wrappers are recoverable only from the transcript's independently
     # identified session and directory. Conflicting explicit identity is refused.
     ref=m.scope_args(cwd,sid,platform)
@@ -119,10 +126,69 @@ def store_note(mem,m,expected,platform,sid,cwd,tool_id,args,created):
     return 1
 
 
+def attempt_marker(m, args):
+    """Correlate a validation error with its exact request, without logging its fields."""
+    if not isinstance(args, dict) or not args.get('request_id'):
+        return ''
+    payload = json.dumps(m.redact(args), sort_keys=True, ensure_ascii=False)
+    return ' [attempt ' + m.digest(payload) + ']'
+
+
+def confirmed_note(mem, m, call):
+    """A malformed request can prove an existing receipt, never authorize a new write."""
+    raw = call['input']
+    if not isinstance(raw, dict) or not isinstance(raw.get('request_id'), str) or not raw['request_id']:
+        return None
+    row = mem.db.execute("SELECT * FROM entries WHERE source='note' AND source_key=?",
+                         (raw['request_id'],)).fetchone()
+    if not row:
+        return None
+
+    # Drop an invalid optional task reference only for this comparison. Normal
+    # MCP validation and the recovery path for unsaved notes remain strict.
+    candidate = dict(raw)
+    task = candidate.get('task_id')
+    if type(task) is not int or not 1 <= task <= 999999999:
+        candidate.pop('task_id', None)
+    try:
+        args = m.normalize_tool_args(candidate)
+        supersedes = m.replacement_id(args.get('supersedes'))
+    except ValueError as error:
+        raise InvalidNote(str(error)) from error
+    sid, host = call['sid'], call['platform']
+    if (row['session_id'] != sid or args.get('session_id',sid) != sid
+            or (args.get('platform') in ('claude','codex') and args['platform'] != host)):
+        raise InvalidNote('Existing request belongs to a different chat.')
+    original = m.scope_args(call['cwd'],sid,host)
+    supplied = m.scope_args(args.get('cwd',call['cwd']),sid,host,args.get('scope','auto'))
+    if mem.resolve(original)['id'] != row['project_id'] or mem.resolve(supplied)['id'] != row['project_id']:
+        raise InvalidNote('Existing request belongs to a different memory scope.')
+    title, text = args.get('title'), args.get('text')
+    kind = args.get('kind','fact')
+    fingerprint = m.note_fingerprint(title, text, kind, supersedes)
+    if (row['source_hash'] != fingerprint or row['kind'] != kind or row['supersedes'] != supersedes
+            or not isinstance(title,str) or not isinstance(text,str)
+            or row['title'] != m.safe_text(title)[:300] or row['body'] != m.safe_text(text)):
+        raise InvalidNote('Existing request has different note content.')
+    return row['id']
+
+
+def acknowledge_note(mem, m, call, entry_id):
+    marker = attempt_marker(m, call['input'])
+    mem.db.execute("""UPDATE memory_diagnostics SET resolved_at=?, resolution=?
+        WHERE stage='mcp' AND tool='project_memory_remember' AND resolved_at IS NULL
+        AND substr(message,-?)=?""",
+        (m.now(), 'Confirmed note '+str(entry_id), len(marker), marker))
+    return 0
+
+
 def prepare_recovery(mem,m,call,result,is_error):
     platform=call['platform'];sid=call['sid'];tool_id=call['id'];name=call['name']
     if 'project_memory' in name or 'project-memory' in name:
         if 'project_memory_remember' in name and is_error:
+            entry_id = confirmed_note(mem, m, call)
+            if entry_id is not None:
+                return partial(acknowledge_note, mem, m, call, entry_id)
             return prepare_note(mem,m,platform,sid,call['cwd'],tool_id,call['input'],call['timestamp'])
         return None
     event='PostToolUseFailure' if is_error else 'PostToolUse'
@@ -389,6 +455,36 @@ def run(mem,m,config,seconds=8):
             return state
 
 
+def resolve_retry(mem, m, item, retry):
+    prefix = item['call']['id'] + ':'
+    mem.db.execute("""UPDATE memory_diagnostics SET resolved_at=?,resolution=?
+        WHERE stage='reconcile' AND resolved_at IS NULL
+        AND ((tool=? AND substr(message,1,?)=?) OR tool=?)""",
+        (m.now(), 'transcript retry completed', item['path'], len(prefix), prefix, str(retry)))
+
+
+def check_rejected(mem, m, start, seconds):
+    # Only check receipts. Never replay a rejected payload as a new note.
+    for path in (mem.home/'transcript-rejected').glob('*.json'):
+        if time.monotonic()-start >= seconds:
+            break
+        try:
+            item = json.loads(path.read_bytes())
+            call = item['call']
+            if not item['is_error'] or 'project_memory_remember' not in call['name']:
+                continue
+            entry_id = confirmed_note(mem, m, call)
+            if entry_id is None:
+                continue
+            with mem.transaction():
+                acknowledge_note(mem, m, call, entry_id)
+                resolve_retry(mem, m, item, mem.home/'transcript-retry'/path.name)
+            path.unlink(missing_ok=True)
+        except (ValueError, KeyError, TypeError):
+            # The original failure and rejected record stay visible.
+            continue
+
+
 def run_locked(mem,m,config,seconds):
     prepare(mem);start=time.monotonic();total=0;files=0
     since=config['since'];epoch=dt.datetime.fromisoformat(since.replace('Z','+00:00')).timestamp()
@@ -397,11 +493,7 @@ def run_locked(mem,m,config,seconds):
         try:
             item=json.loads(retry.read_text(encoding='utf8'))
             total+=recover_tool(mem,m,item['call'],item['result'],item['is_error'])
-            prefix = item['call']['id'] + ':'
-            mem.db.execute("""UPDATE memory_diagnostics SET resolved_at=?,resolution=?
-                WHERE stage='reconcile' AND resolved_at IS NULL
-                AND ((tool=? AND substr(message,1,?)=?) OR tool=?)""",
-                (m.now(), 'transcript retry completed', item['path'], len(prefix), prefix, str(retry)))
+            resolve_retry(mem, m, item, retry)
             retry.unlink(missing_ok=True)
         except InvalidNote as error:
             # Preserve the original and the diagnostic for manual inspection.
@@ -412,6 +504,7 @@ def run_locked(mem,m,config,seconds):
         except Exception as e:
             if writer_busy(e):raise
             diagnostic(mem,m,str(retry),e)
+    check_rejected(mem, m, start, seconds)
     candidates=[]
     for platform,root in config['roots'].items():
         root=Path(root)

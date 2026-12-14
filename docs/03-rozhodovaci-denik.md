@@ -246,3 +246,13 @@ V kontextu se odkazuje na původní záznamy. Opravy nesou důvod a podmínku
 použití. Propojení složky se stejným Git kořenem vyžaduje místní příkaz,
 je vratné a zachovává identitu i klíč každého řádku. Zůstává schéma 3.
 [Issue #7](https://github.com/Terms4Ever/local-project-memory/issues/7).
+
+## R021 - 14. 12. 2026 - Potvrzení opakovaného zápisu
+
+Už uloženou poznámku lze potvrdit i po původní chybě vstupních polí.
+Při porovnání má přednost skutečný host přepisu, projekt, chat a otisk celého
+zápisu. Původní neplatný údaj o úkolu slouží pouze k porovnání. Běžné
+ukládání nadále vyžaduje platný vstup. Identifikátor požadavku sám nestačí.
+Do hlášení přidáváme otisk volání pro přesné přiřazení odpovídající chyby.
+Starší hlášení bez otisku vyžadují zvláštní ověření.
+[Issue #8](https://github.com/Terms4Ever/local-project-memory/issues/8).

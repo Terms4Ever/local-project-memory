@@ -298,3 +298,12 @@ Pokrývají také opakovaný pokyn, nahrazení opravy a výběr podle klíčový
 Dočasná složka se po inicializaci Gitu výslovně propojí, vyhledá se původní
 záznam a propojení se zruší. Samostatný klon ani cizí chat ho nesmí převzít.
 Aktuálnost obsahu předání musí ověřit pracující agent podle souborů a revizí.
+
+## Ověření 1.6.1
+
+Syntetický případ v test_reliability.py začíná chybným názvem aplikace
+a textem místo čísla úkolu. Opravený zápis se stejným request_id může přijít
+před obnovou i po odložení pokusu. Zůstane jediná poznámka. Kontroly zahrnují
+odlišné tělo, název, typ, cizí projekt a chat, jiný úkol nebo odkaz na náhradu,
+přerušení při dokončování fronty, běžný platný požadavek a zachování
+nesouvisejícího hlášení včetně starší diagnostiky bez otisku.

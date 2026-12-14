@@ -111,7 +111,7 @@ py memory.py check
 
 Místo `both` lze zvolit `claude` nebo `codex`. Pokud nemáš příkaz `py`, použij
 `python` s odpovídající verzí. Pro běžnou instalaci lze také stáhnout ZIP
-z [vydání v1.6.0](https://github.com/Terms4Ever/local-project-memory/releases/tag/v1.6.0).
+z [vydání v1.6.1](https://github.com/Terms4Ever/local-project-memory/releases/tag/v1.6.1).
 Balíček obsahuje program, návody a testy; přiložený SHA256SUMS.txt slouží
 ke kontrole staženého ZIPu.
 

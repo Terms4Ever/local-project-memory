@@ -6,7 +6,7 @@ Windows installer · Python standard library · SQLite FTS5 · stdio MCP
 Vlastní lokální paměť pro práci v **Claude Code a Codexu**. Program ukládá
 události přes hooky a nabízí hledání i strukturované poznámky přes MCP server
 `project-memory`. Není to oficiální produkt Anthropic ani OpenAI a není to
-balíček pro jejich plugin marketplace. Verze **1.6.0**.
+balíček pro jejich plugin marketplace. Verze **1.6.1**.
 
 **Tento repozitář obsahuje pouze program a syntetické testy. Neobsahuje žádné
 uživatelské konverzace, databáze paměti, účty ani přihlašovací údaje.**
@@ -19,7 +19,7 @@ Claude Code / Codex musí být již nainstalované a přihlášené zvlášť. J
 verze hosta podporující použitá MCP a hook rozhraní; kompatibilita všech verzí
 desktop aplikací není garantována. macOS/Linux instalátor zatím není podporován.
 
-1. Stáhni **local-project-memory-v1.6.0.zip** z [vydání v1.6.0](https://github.com/Terms4Ever/local-project-memory/releases/tag/v1.6.0)
+1. Stáhni **local-project-memory-v1.6.1.zip** z [vydání v1.6.1](https://github.com/Terms4Ever/local-project-memory/releases/tag/v1.6.1)
    a rozbal ho. Jeho SHA-256 je v přiloženém SHA256SUMS.txt. Pro vývoj lze
    repozitář naklonovat. Program nestahuje ani nepřenáší tvoje staré záznamy.
 2. Pokud chceš přenést i starou paměť, proveď **nejdřív obnovu zálohy** podle
@@ -49,7 +49,7 @@ desktop aplikací není garantována. macOS/Linux instalátor zatím není podpo
    > projektu, nebo session. Zkontroluj čekající události a chyby. Před prací
    > vyhledej související rozhodnutí a po práci ulož stručné předání se zdrojem.
 
-Očekávaná verze: **1.6.0**. Ukládání/hledání nevyžaduje model, API klíč, Chroma
+Očekávaná verze: **1.6.1**. Ukládání/hledání nevyžaduje model, API klíč, Chroma
 ani vzdálenou databázi. Samotný Claude/Codex však dál používá svého poskytovatele
 modelu; kontext předaný modelu není „offline AI“.
 
@@ -81,7 +81,7 @@ py verify_codex.py
 ```
 
 Očekává se pět našich hooků `enabled=true`, `trusted=trusted`, žádné chyby a MCP
-server verze 1.6.0. Pokud hooky nejsou důvěryhodné, nejprve zkontroluj jejich
+server verze 1.6.1. Pokud hooky nejsou důvěryhodné, nejprve zkontroluj jejich
 příkazy a program. Po této kontrole je lze schválit:
 
 ```powershell
@@ -269,3 +269,18 @@ kořenem původní registrace. Zkontrolujte visible_project_ids příkazem
 `py memory.py status "C:\work\projekt"`. Zrušení provede
 `py memory.py unlink-folder "C:\work\projekt"`. Po zrušení se zobrazí jen Git historie.
 Předání do jiné instalace vyžaduje samostatné nastavení na cílovém PC.
+
+## Opakování neúspěšného zápisu v 1.6.1
+
+Nástroj project_memory_remember používá pro aplikaci pole platform ze
+zobrazeného MEMORY_SCOPE (codex nebo claude). Kladné celé číslo Mantisu patří
+do task_id. Při práci bez čísla pole vynechte. Pokud aplikace oznámí chybu,
+opravte chybná pole a při opakování téhož zápisu zachovejte request_id.
+
+Instalace pro oba hosty probíhá stejně jako dosud. Při zapnutém doplňování
+z přepisů (přepínač --enable-reconciliation) obnova kontroluje úspěšný zápis
+i pro dříve odloženou neplatnou poznámku. Při přesné shodě se zpracování
+uzavře a počty ve stavu paměti se upraví. Při neshodě zůstávají podklady
+k prohlédnutí. Starší hlášení MCP bez otisku zkontrolujte podle původního
+požadavku a skutečně uložené poznámky. U nových hlášení slouží otisk
+k přiřazení chyby bez ukládání textu poznámky do diagnostiky.
