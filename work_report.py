@@ -13,10 +13,13 @@ import task_recall as tasks
 STATES = {'open': 'Rozpracováno', 'waiting': 'Čeká na podklady',
           'decision': 'K rozhodnutí', 'ready': 'K předání',
           'done': 'Hotovo', 'unknown': 'K ověření'}
+STATUS_ALIASES = {'completed':'done', 'finished':'done', 'in_progress':'open',
+                  'pending':'waiting', 'blocked':'waiting', 'ready_for_handoff':'ready',
+                  'needs_decision':'decision'}
 WORK = {'type':'object', 'additionalProperties':False,
         'description':'Optional handoff fields. Use a stable key for work without a Mantis number.',
         'properties':{
-            'status':{'type':'string','enum':list(STATES)},
+            'status':{'type':'string','enum':list(STATES)+list(STATUS_ALIASES)},
             **{name:{'type':'string','minLength':1,'maxLength':500}
                for name in ('key','summary','next_step','waiting_for','decision_needed')},
             'files':{'type':'array','maxItems':10,'items':{'type':'string','maxLength':500}}
@@ -66,8 +69,11 @@ def prepare_work(args):
         values = value if key == 'files' else [value]
         if any(not isinstance(v,str) or not v.strip() or len(v)>500 for v in values):
             raise ValueError('Work fields must contain short text.')
-    if work.get('status','unknown') not in STATES:
-        raise ValueError('Unknown work status.')
+    if 'status' in work:
+        status = STATUS_ALIASES.get(work['status'],work['status'])
+        if status not in STATES:
+            raise ValueError('Unknown work status. Use open, waiting, decision, ready, done or unknown.')
+        work = args['work'] = dict(work,status=status)
     if args.get('task_id') and 'key' in work:
         raise ValueError('Use either task_id or work.key.')
     if isinstance(args.get('text'),str) and args['text'].strip():

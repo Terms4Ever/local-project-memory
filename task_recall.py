@@ -13,8 +13,20 @@ def fold(text):
 TASK = re.compile(r'\b(?:mantis(?:u)?|ukol(?:u|y)?|ticket|pozadavek|pokra\w*\s+(?:na|v|s))'
                   r'[\s:/\\-]*(?:c\.?\s*)?#?\s*0*([1-9][0-9]{0,8})\b')
 NUMBER = re.compile(r'(?<![\w.])#?([1-9][0-9]{3,8})(?![\w]|\.\d)')
-TASK_FIELD = {'task_id': {'type': 'integer', 'minimum': 1, 'maximum': 999999999,
-                          'description': 'Positive integer Mantis issue only. Omit for work without a Mantis number.'}}
+TASK_FIELD = {'task_id': {
+    'oneOf': [{'type':'integer', 'minimum':1, 'maximum':999999999},
+              {'type':'string', 'pattern':'^0*[1-9][0-9]*$', 'maxLength':9}],
+    'description':'Positive Mantis number or 1-9 ASCII digits. Omit for work without a Mantis number.'}}
+
+
+def task_number_value(value):
+    if isinstance(value,str) and re.fullmatch('[0-9]{1,9}',value):
+        value = int(value)
+    if type(value) is not int or not 1 <= value <= 999999999:
+        raise ValueError('task_id must be a positive Mantis number (at most nine digits).')
+    return value
+
+
 LESSON_FIELDS = {
     'reason': {'type': 'string', 'description': 'Why the user corrected this, if known.'},
     'applies_when': {'type': 'string', 'description': 'Concrete keywords for when to recall this correction.'}
@@ -45,8 +57,8 @@ def feedback(prompt):
 
 def prepare_args(args):
     task = args.get('task_id')
-    if task is not None and (type(task) is not int or not 1 <= task <= 999999999):
-        raise ValueError('task_id must be a positive Mantis number (at most nine digits).')
+    if task is not None:
+        task = args['task_id'] = task_number_value(task)
     if task and isinstance(args.get('title'), str) and args['title'].strip():
         mentioned = set(TASK.findall(fold(args['title'])))
         if mentioned and mentioned != {str(task)}:

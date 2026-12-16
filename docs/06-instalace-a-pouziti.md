@@ -6,7 +6,7 @@ Windows installer · Python standard library · SQLite FTS5 · stdio MCP
 Vlastní lokální paměť pro práci v **Claude Code a Codexu**. Program ukládá
 události přes hooky a nabízí hledání i strukturované poznámky přes MCP server
 `project-memory`. Není to oficiální produkt Anthropic ani OpenAI a není to
-balíček pro jejich plugin marketplace. Verze **1.8.0**.
+balíček pro jejich plugin marketplace. Verze **1.8.1**.
 
 **Tento repozitář obsahuje pouze program a syntetické testy. Neobsahuje žádné
 uživatelské konverzace, databáze paměti, účty ani přihlašovací údaje.**
@@ -19,7 +19,7 @@ Claude Code / Codex musí být již nainstalované a přihlášené zvlášť. J
 verze hosta podporující použitá MCP a hook rozhraní; kompatibilita všech verzí
 desktop aplikací není garantována. macOS/Linux instalátor zatím není podporován.
 
-1. Stáhni **local-project-memory-v1.8.0.zip** z [vydání v1.8.0](https://github.com/Terms4Ever/local-project-memory/releases/tag/v1.8.0)
+1. Stáhni **local-project-memory-v1.8.1.zip** z [vydání v1.8.1](https://github.com/Terms4Ever/local-project-memory/releases/tag/v1.8.1)
    a rozbal ho. Jeho SHA-256 je v přiloženém SHA256SUMS.txt. Pro vývoj lze
    repozitář naklonovat. Program nestahuje ani nepřenáší tvoje staré záznamy.
 2. Pokud chceš přenést i starou paměť, proveď **nejdřív obnovu zálohy** podle
@@ -49,7 +49,7 @@ desktop aplikací není garantována. macOS/Linux instalátor zatím není podpo
    > projektu, nebo session. Zkontroluj čekající události a chyby. Před prací
    > vyhledej související rozhodnutí a po práci ulož stručné předání se zdrojem.
 
-Očekávaná verze: **1.8.0**. Ukládání/hledání nevyžaduje model, API klíč, Chroma
+Očekávaná verze: **1.8.1**. Ukládání/hledání nevyžaduje model, API klíč, Chroma
 ani vzdálenou databázi. Samotný Claude/Codex však dál používá svého poskytovatele
 modelu; kontext předaný modelu není „offline AI“.
 
@@ -81,7 +81,7 @@ py verify_codex.py
 ```
 
 Očekává se pět našich hooků `enabled=true`, `trusted=trusted`, žádné chyby a MCP
-server verze 1.8.0. Pokud hooky nejsou důvěryhodné, nejprve zkontroluj jejich
+server verze 1.8.1. Pokud hooky nejsou důvěryhodné, nejprve zkontroluj jejich
 příkazy a program. Po této kontrole je lze schválit:
 
 ```powershell
@@ -379,8 +379,8 @@ větší než 128 bajtů. Shodné výstupy dostanou stejný odkaz na obsah.
 Tyto prahy jsou součást programu, platí pro oba hosty. Ve výstupu
 project_memory_status jsou schema a storage s počtem jedinečných výstupů
 a velikostmi. Celkový soubor obsahuje také vyhledávací index a ostatní tabulky.
-Záznamy s odkazem zobrazí v úplnosti program 1.8.0. Před použitím starší
-aplikace spusťte v 1.8.0 při zastavených zápisech `py memory.py expand` a
+Záznamy s odkazem zobrazí v úplnosti program od verze 1.8.0. Před použitím starší
+aplikace spusťte v 1.8.1 při zastavených zápisech `py memory.py expand` a
 `py memory.py check`. Výsledkem musí být schéma 3.
 
 Denní kopie ve formátu 4 je v backups/daily jako YYYY-MM-DD.sqlite3.gz.
@@ -390,3 +390,45 @@ formát používá příponu .sqlite3. Oba formáty se počítají společně za
 používání. Během převodu může ve stejný den existovat i původní kopie.
 Ruční příkaz backup stále vytváří SQLite soubor. Při obnově použijte transfer.py
 z této verze a prázdnou cílovou složku. Záloha může obsahovat soukromé údaje.
+
+## Předání a oprava starších pokusů ve verzi 1.8.1
+
+Číslo Mantisu task_id lze zadat jako kladné celé číslo nebo text z jedné
+až devíti číslic 0 až 9. Například 4321, "4321" a "004321" mají stejný
+význam. Nula, mezery, znaménka, desetinná čísla a názvy práce jsou neplatné.
+Bez čísla pole vynechte. Pro vlastní název práce slouží work.key.
+
+V project_memory_remember u kind=handoff lze použít i tyto hodnoty work.status.
+Původní názvy nadále platí. Bez zadání se stav vyhodnotí z předání jako dosud.
+
+| Vstup | Uložený stav |
+|---|---|
+| completed, finished | done (hotovo) |
+| in_progress | open (rozpracováno) |
+| pending, blocked | waiting (čekání) |
+| ready_for_handoff | ready (k předání) |
+| needs_decision | decision (k rozhodnutí) |
+
+Pokud zápis předání selže, MCP vrátí chybu s pokynem k opravě. Při shodě
+aplikace, projektu, chatu a aktuálního zadání může Stop vyžádat ještě jeden
+pokus. Zůstane-li chyba, oznamte ji. U stejného zápisu zachovejte request_id.
+Složka handoff-alerts uchovává místní značku proti opakování. Běžné poznámky
+a úspěšně uložená předání tuto výzvu nepotřebují.
+
+Po záloze databáze a adresáře transcript-rejected lze v adresáři app zkontrolovat
+starší odmítnutá předání na tomto počítači. Příkazy jsou společné pro obě aplikace.
+
+```powershell
+py memory.py repair-handoffs
+py memory.py repair-handoffs --apply
+py memory.py repair-handoffs
+```
+
+První průchod ukazuje odhad (restore), shodné zápisy (confirmed) a případy
+k posouzení (review). Předání přidává až --apply. Pole restored potvrzuje
+počet vložených poznámek. Platný pokus vyžaduje doloženou chybu čísla či
+stavu, původní otisk, request_id, chat, čas a shodný projekt. Nahrazení
+jiného předání touto cestou není povolené. Úspěšné podklady jsou v
+transcript-resolved, konfliktní zůstávají v transcript-rejected. Zkontrolujte
+stav a poslední předání k úkolu. Souběžná obnova může vyžadovat opakování
+příkazu po uvolnění zámku. Nová verze nemění schéma ani nastavení hostů.

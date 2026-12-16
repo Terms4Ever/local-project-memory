@@ -193,3 +193,11 @@ alespoň trojnásobku aktuální velikosti souboru a rezervou 64 MiB. Při zvět
 na původní formát zajistěte místo i na celou rozbalenou databázi a její přestavbu.
 Před rollback-index či návratem ke staršímu programu proveďte expand a check.
 Znovu ověřte číslo schématu. Nepřepisujte mezitím uložené poznámky starou kopií.
+
+## Aktualizace 1.8.1
+
+Použijte běžný instalátor a nové připojení obou aplikací. Před obnovou
+uchovejte také soukromou kopii odmítnutých pokusů. Nejdříve ověřte plán
+repair-handoffs a zkoušku na kopii podle dokumentu 06. Následně lze na původním
+profilu použít --apply. Archiv řešených případů i značky upozornění jsou místní.
+Nezahrnujte je do balíčku. U formátu 4 není nutné opakovat compact.

@@ -17,7 +17,68 @@ def receipt(db,marker,data):
     return None
 
 
+def current_prompt(mem, platform, sid, project_id):
+    prefix = platform+':'+sid+':'
+    return mem.db.execute("""SELECT id,created_at FROM entries WHERE project_id=? AND session_id=?
+        AND kind='prompt' AND source='hook' AND substr(source_key,1,?)=? ORDER BY id DESC LIMIT 1""",
+        (project_id,sid,len(prefix),prefix)).fetchone()
+
+
+def alert_tag(m, platform, sid, project_id, prompt_id):
+    return ' [handoff '+m.digest(json.dumps([platform,sid,project_id,prompt_id]))+']'
+
+
+def failed_handoff_tag(mem,m,args):
+    # A bad scope cannot be trusted to select a different chat for a reminder.
+    try:
+        fields = {k:v for k,v in args.items() if k in ('cwd','platform','session_id','scope','MEMORY_SCOPE')}
+        ref = m.normalize_tool_args(fields)
+        host, sid = ref['platform'], ref['session_id']
+        project = mem.resolve(m.scope_args(**ref))
+        prompt = current_prompt(mem,host,sid,project['id'])
+        return alert_tag(m,host,sid,project['id'],prompt['id']) if prompt else ''
+    except (ValueError,KeyError,TypeError,OSError):
+        return ''
+
+
+def warning_for_stop(mem,m,platform,data,item):
+    if data.get('stop_hook_active'):
+        return None
+    sid=item['session']
+    project=mem.resolve(item['memory_scope'])
+    prompt=current_prompt(mem,platform,sid,project['id'])
+    if not prompt:
+        return None
+    tag=alert_tag(m,platform,sid,project['id'],prompt['id'])
+    error=mem.db.execute("""SELECT id,created_at FROM memory_diagnostics WHERE stage='mcp'
+        AND tool='project_memory_remember' AND resolved_at IS NULL AND created_at>=?
+        AND instr(message,?)>0 ORDER BY id DESC LIMIT 1""",(prompt['created_at'],tag)).fetchone()
+    if not error:
+        return None
+    if mem.db.execute("""SELECT 1 FROM entries WHERE project_id=? AND session_id=? AND kind='handoff'
+            AND source='note' AND created_at>=? AND state='active'""",
+            (project['id'],sid,error['created_at'])).fetchone():
+        return None
+    folder=mem.home/'handoff-alerts'
+    folder.mkdir(exist_ok=True)
+    flag=folder/(m.digest(tag+str(prompt['id']))+'.json')
+    try:
+        with flag.open('x',encoding='utf8') as stream:
+            json.dump({'error_id':error['id'],'prompt_id':prompt['id']},stream)
+    except FileExistsError:
+        return {}
+    return {'decision':'block','reason':HANDOFF_WARNING}
+
+
+HANDOFF_WARNING = ('Uložení předání není potvrzené. Oprav chybná pole v project_memory_remember, '
+                   'zkontroluj MEMORY_SCOPE, číslo Mantisu a stav. Bez čísla vynech task_id. '
+                   'U stejného předání zachovej request_id a ověř vrácené ID. '
+                   'Při dalším selhání oznam, že předání čeká na opravu.')
+
+
 def finish(mem,m,platform,data,item):
+    alert = warning_for_stop(mem,m,platform,data,item)
+    if alert is not None:return alert
     if platform!='claude':return {}
     ref=item['memory_scope'];project=mem.resolve(ref);sid=item['session'];prefix='claude:'+sid+':'
     # Every delivered prompt defines a new work batch, including task completion
@@ -26,9 +87,17 @@ def finish(mem,m,platform,data,item):
                            (project['id'],sid,len(prefix),prefix)).fetchone()
     last_tool=mem.db.execute("SELECT max(id) FROM entries WHERE project_id=? AND session_id=? AND source='hook' AND title LIKE 'PostToolUse%' AND substr(source_key,1,?)=?",
                              (project['id'],sid,len(prefix),prefix)).fetchone()[0]
-    note=mem.db.execute("SELECT id,created_at FROM entries WHERE project_id=? AND session_id=? AND source='note' AND state='active' AND kind IN ('handoff','decision') ORDER BY id DESC LIMIT 1",
+    note=mem.db.execute("SELECT id,created_at FROM entries WHERE project_id=? AND session_id=? AND source='note' AND state='active' AND kind IN ('handoff','decision') ORDER BY created_at DESC,id DESC LIMIT 1",
                         (project['id'],sid)).fetchone()
-    fresh=bool(note and (not last_tool or note['id']>last_tool))
+    def after_tool(record, tool_id):
+        if not tool_id:
+            return True
+        if record['id'] <= tool_id:
+            return False
+        tool = mem.db.execute('SELECT created_at FROM entries WHERE id=?',(tool_id,)).fetchone()
+        return bool(tool and dt.datetime.fromisoformat(record['created_at'].replace('Z','+00:00')) >=
+                    dt.datetime.fromisoformat(tool['created_at'].replace('Z','+00:00')))
+    fresh=bool(note and after_tool(note, last_tool))
     background=bool(data.get('background_tasks') or data.get('session_crons'))
     outcome={'version':2,'project_id':project['id'],'session_id':sid,'checked_at':m.now(),
              'prompt_id':prompt['id'] if prompt else None,'last_tool_id':last_tool,
@@ -44,7 +113,7 @@ def finish(mem,m,platform,data,item):
     if previous:
         saved=receipt(mem.db,marker,previous)
         # Also recognize a spontaneous custom-request-id note from this batch.
-        if saved is None and note and note['id']>previous.get('tool_id',note['id']):saved=note
+        if saved is None and note and after_tool(note, previous.get('tool_id',note['id'])):saved=note
         if saved:
             previous={**previous,'state':'saved','note_id':saved['id'],'checked_at':m.now()}
             m.write_json_atomic(marker,previous)
@@ -58,7 +127,7 @@ def finish(mem,m,platform,data,item):
     if background and note:
         age=(dt.datetime.now(dt.timezone.utc)-dt.datetime.fromisoformat(note['created_at'].replace('Z','+00:00'))).total_seconds()
         if age<BACKGROUND_INTERVAL_SECONDS:return done('recent_background_checkpoint')
-    previous_handoff=mem.db.execute("SELECT id FROM entries WHERE project_id=? AND session_id=? AND source='note' AND kind='handoff' AND state='active' ORDER BY id DESC LIMIT 1",(project['id'],sid)).fetchone()
+    previous_handoff=mem.db.execute("SELECT id FROM entries WHERE project_id=? AND session_id=? AND source='note' AND kind='handoff' AND state='active' ORDER BY created_at DESC,id DESC LIMIT 1",(project['id'],sid)).fetchone()
     args={**ref,'title':'Aktuální předání práce','kind':'handoff','request_id':'handoff:'+marker.stem}
     if previous_handoff:args['supersedes']=previous_handoff['id']
     marker.parent.mkdir(parents=True,exist_ok=True)

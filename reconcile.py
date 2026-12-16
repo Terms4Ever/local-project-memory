@@ -84,11 +84,11 @@ def prepare_note(mem,m,platform,sid,cwd,tool_id,args,created):
     try:
         args = m.normalize_tool_args(args)
     except ValueError as error:
-        if isinstance(args, dict) and 'task_id' in args:
+        if isinstance(args, dict) and ('task_id' in args or 'work' in args):
             raise InvalidNote(str(error)) from error
         raise
-    if args.get('platform', platform) not in ('claude', 'codex'):
-        raise InvalidNote('Invalid note platform. Expected claude or codex.')
+    if args.get('platform', platform)!=platform or args.get('session_id',sid)!=sid:
+        raise InvalidNote('Note platform or session does not match the transcript.')
     # Missing wrappers are recoverable only from the transcript's independently
     # identified session and directory. Conflicting explicit identity is refused.
     ref=m.scope_args(cwd,sid,platform)
@@ -147,9 +147,11 @@ def confirmed_note(mem, m, call):
     # Drop an invalid optional task reference only for this comparison. Normal
     # MCP validation and the recovery path for unsaved notes remain strict.
     candidate = dict(raw)
-    task = candidate.get('task_id')
-    if type(task) is not int or not 1 <= task <= 999999999:
-        candidate.pop('task_id', None)
+    if 'task_id' in candidate:
+        try:
+            candidate['task_id'] = m.tasks.task_number_value(candidate['task_id'])
+        except ValueError:
+            candidate.pop('task_id')
     try:
         args = m.normalize_tool_args(candidate)
         supersedes = m.replacement_id(args.get('supersedes'))
@@ -298,7 +300,7 @@ def match_claude_result(mem,m,path,tool_id):
         if writer_busy(e):raise
         # The existing durable retry owns this pair after a capture failure.
         preserve_failure(mem,m,path,call,block.get('content'),bool(block.get('is_error')))
-        diagnostic(mem,m,path,str(tool_id)+': '+str(e))
+        report_failure(mem,m,path,call,e)
         with mem.transaction():
             mem.db.execute('DELETE FROM transcript_calls WHERE path=? AND call_id=?',(path,tool_id))
             mem.db.execute('DELETE FROM transcript_results WHERE path=? AND call_id=?',(path,tool_id))
@@ -378,7 +380,7 @@ def scan(mem,m,path,platform,sid,since,seconds=2,max_bytes=16_000_000):
                 except Exception as e:
                     if writer_busy(e):raise
                     preserve_failure(mem,m,key,call,result,error)
-                    diagnostic(mem,m,key,str(tool_id)+': '+str(e))
+                    report_failure(mem,m,key,call,e)
                 continue
             if o.get('sessionId')!=sid:continue
             cwd=o.get('cwd') or cwd
@@ -463,6 +465,95 @@ def resolve_retry(mem, m, item, retry):
         (m.now(), 'transcript retry completed', item['path'], len(prefix), prefix, str(retry)))
 
 
+def handoff_candidate(mem, m, item, path):
+    """Plan a narrow repair for a known validation failure, never replay a tool."""
+    call = item['call']
+    raw = call['input']
+    key = raw.get('request_id')
+    if (item['is_error'] is not True or not call['name'].endswith('project_memory_remember')
+            or raw.get('kind')!='handoff' or not isinstance(key,str) or not key.strip()
+            or raw.get('supersedes') is not None or raw.get('platform')!=call['platform']
+            or raw.get('session_id')!=call['sid']):
+        raise InvalidNote('Missing identity or conflicting request.')
+    if path.stem != m.digest(item['path']+':'+call['id']):
+        raise InvalidNote('Unexpected journal filename.')
+    stamp = dt.datetime.fromisoformat(call['timestamp'].replace('Z','+00:00'))
+    if stamp.tzinfo is None or stamp>dt.datetime.now(dt.timezone.utc):
+        raise InvalidNote('Invalid event date.')
+    marker = attempt_marker(m,raw)
+    recorded = mem.db.execute("""SELECT 1 FROM memory_diagnostics WHERE stage='mcp'
+        AND tool='project_memory_remember' AND substr(message,-?)=?
+        AND (message LIKE 'task_id must be %' OR message LIKE 'Unknown work status.%')""",
+        (len(marker),marker)).fetchone()
+    if not recorded:
+        raise InvalidNote('No matching validation diagnostic.')
+    args = m.normalize_tool_args(raw)
+    if not all(isinstance(args.get(f),str) and args[f].strip() for f in ('text','title')):
+        raise InvalidNote('Empty note.')
+    ref = m.scope_args(call['cwd'],call['sid'],call['platform'])
+    supplied = m.scope_args(args.get('cwd',call['cwd']),call['sid'],call['platform'],args.get('scope','auto'))
+    project = mem.resolve(ref)
+    if mem.resolve(supplied)['id']!=project['id']:
+        raise InvalidNote('Conflicting project.')
+    entry = confirmed_note(mem,m,call)
+    return project,args,entry
+
+
+def repair_handoffs(mem, m, apply=False):
+    """Restore only explicitly requested, validated historic handoffs. Preserve raw evidence."""
+    counts = dict(restore=0,restored=0,confirmed=0,review=0)
+    with worker_lock(mem.home) as acquired:
+        if not acquired:
+            raise RuntimeError('Transcript recovery is busy. Retry later.')
+        for path in sorted((mem.home/'transcript-rejected').glob('*.json')):
+            try:
+                item = json.loads(path.read_bytes())
+                project,args,entry = handoff_candidate(mem,m,item,path)
+            except (KeyError,ValueError,TypeError,AttributeError):
+                counts['review']+=1
+                continue
+            if entry is None:
+                counts['restore']+=1
+            else:
+                counts['confirmed']+=1
+            if not apply:
+                continue
+            call = item['call']
+            key = args['request_id']
+            with mem.transaction():
+                if entry is None:
+                    # An ordinary writer can win between validation and BEGIN.
+                    if mem.db.execute("SELECT 1 FROM entries WHERE source='note' AND source_key=?",(key,)).fetchone():
+                        counts['review']+=1
+                        continue
+                    fingerprint = m.note_fingerprint(args['title'],args['text'],'handoff',None)
+                    row = mem.insert(project['id'],'handoff',args['title'],args['text'],'note',key,
+                                     created=call['timestamp'],session=call['sid'],cwd=project.get('root') or call['cwd'],
+                                     source_hash=fingerprint)
+                    entry = row['id']
+                    counts['restored']+=1
+                acknowledge_note(mem,m,call,entry)
+                resolve_retry(mem,m,item,mem.home/'transcript-retry'/path.name)
+            archive=mem.home/'transcript-resolved'
+            archive.mkdir(exist_ok=True)
+            target=archive/path.name
+            if target.exists() and target.read_bytes()!=path.read_bytes():
+                raise ValueError('Different archived evidence already exists.')
+            os.replace(path,target)
+    return counts
+
+
+def report_failure(mem, m, path, call, error):
+    """A failed MCP call and its transcript represent one incident."""
+    if call['name'].endswith('project_memory_remember'):
+        marker=attempt_marker(m,call['input'])
+        if marker and mem.db.execute("""SELECT 1 FROM memory_diagnostics WHERE stage='mcp'
+                AND tool='project_memory_remember' AND resolved_at IS NULL AND substr(message,-?)=?""",
+                (len(marker),marker)).fetchone():
+            return
+    diagnostic(mem,m,str(path),str(call['id'])+': '+str(error))
+
+
 def check_rejected(mem, m, start, seconds):
     # Only check receipts. Never replay a rejected payload as a new note.
     for path in (mem.home/'transcript-rejected').glob('*.json'):
@@ -499,7 +590,7 @@ def run_locked(mem,m,config,seconds):
             # Preserve the original and the diagnostic for manual inspection.
             target = mem.home/'transcript-rejected'/retry.name
             target.parent.mkdir(exist_ok=True)
-            diagnostic(mem,m,item['path'],item['call']['id']+': '+str(error))
+            report_failure(mem,m,item['path'],item['call'],error)
             os.replace(retry, target)
         except Exception as e:
             if writer_busy(e):raise

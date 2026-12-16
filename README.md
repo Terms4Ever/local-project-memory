@@ -18,6 +18,7 @@ na Windows; nejde o oficiální produkt Anthropic ani OpenAI.
 ## ✨ Hlavní funkce
 
 - **Paměť projektu:** Git worktrees sdílejí poznatky, nezávislé klony zůstávají oddělené.
+- **Spolehlivé předání:** číselný text i celé číslo označí týž úkol. Odmítnutý zápis vrátí postup opravy a dřívější chyby lze ověřit před obnovou.
 - **Návrat k úkolu:** po zadání čísla Mantisu dostane agent nejnovější předání, původní dostupný požadavek a odkazy na podklady.
 - **Připomínky:** konkrétní pokyn „Zapamatuj si“ se uloží k podobné práci a opravy mohou uvádět důvod i klíčová slova.
 - **Přechod na Git:** registrovanou složku lze výslovně propojit se stejným kořenem repozitáře.
@@ -64,6 +65,7 @@ local-project-memory/
 ├── task_recall.py            # úkoly, opravy a propojení historie
 ├── output_storage.py         # komprese a ověření obsahu událostí
 ├── snapshot_archive.py       # ověřené archivy denních záloh
+├── test_handoffs.py          # předání, oprava chyby a obnova v původním čase
 ├── test_storage.py           # testy převodu, čtení a obnovy
 ├── daily_backup.py           # denní záloha a kontrola integrity
 ├── memory_use.py             # jednorázová kontrola předání v Claude
@@ -111,14 +113,14 @@ musí být nainstalované a přihlášené samostatně. Pro čisté testy účty
 ```powershell
 git clone https://github.com/Terms4Ever/local-project-memory.git
 cd local-project-memory
-py -m unittest -v test_memory test_portability test_recall test_reliability test_work_report test_storage
+py -m unittest -v test_memory test_portability test_recall test_reliability test_work_report test_storage test_handoffs
 py install.py --host both
 py memory.py check
 ```
 
 Místo `both` lze zvolit `claude` nebo `codex`. Pokud nemáš příkaz `py`, použij
 `python` s odpovídající verzí. Pro běžnou instalaci lze také stáhnout ZIP
-z [vydání v1.8.0](https://github.com/Terms4Ever/local-project-memory/releases/tag/v1.8.0).
+z [vydání v1.8.1](https://github.com/Terms4Ever/local-project-memory/releases/tag/v1.8.1).
 Balíček obsahuje program, návody a testy; přiložený SHA256SUMS.txt slouží
 ke kontrole staženého ZIPu.
 

@@ -26,7 +26,7 @@ import work_report
 
 import output_storage
 
-VERSION = '1.8.0'
+VERSION = '1.8.1'
 MAX_BODY = 24000
 MAX_READ_CHARS = 24000
 MAX_CONTEXT_CHARS = 5000
@@ -858,9 +858,13 @@ def dispatch(mem,name,args):
         # Unlike hook replay errors, API validation failures previously vanished
         # from health status. Keep only the error, never raw arguments/secrets.
         marker = reconcile.attempt_marker(sys.modules[__name__], args) if name=='project_memory_remember' else ''
+        if name=='project_memory_remember' and isinstance(args,dict) and args.get('kind')=='handoff':
+            marker = memory_use.failed_handoff_tag(mem,sys.modules[__name__],args) + marker
         message = safe_text(str(e))[:700-len(marker)] + marker
-        mem.db.execute('INSERT INTO memory_diagnostics(created_at,stage,tool,message) VALUES(?,?,?,?)',
-                       (now(),'mcp',str(name)[:100],message))
+        mem.db.execute('''INSERT INTO memory_diagnostics(created_at,stage,tool,message)
+            SELECT ?,'mcp',?,? WHERE NOT EXISTS (SELECT 1 FROM memory_diagnostics
+            WHERE stage='mcp' AND tool=? AND message=? AND resolved_at IS NULL)''',
+            (now(),str(name)[:100],message,str(name)[:100],message))
         raise
 
 
@@ -898,7 +902,12 @@ def serve(mem):
                 try:
                     value=dispatch(mem,params['name'],params.get('arguments',{}))
                     result={'content':[{'type':'text','text':json.dumps(value,ensure_ascii=False)}]}
-                except Exception as e:result={'isError':True,'content':[{'type':'text','text':str(e)}]}
+                except Exception as e:
+                    detail = str(e)
+                    args = params.get('arguments')
+                    if params.get('name')=='project_memory_remember' and isinstance(args,dict) and args.get('kind')=='handoff':
+                        detail += ' ' + memory_use.HANDOFF_WARNING
+                    result={'isError':True,'content':[{'type':'text','text':detail}]}
             else:
                 print(json.dumps({'jsonrpc':'2.0','id':req['id'],'error':{'code':-32601,'message':'Method not found'}}),flush=True);continue
             print(json.dumps({'jsonrpc':'2.0','id':req['id'],'result':result},ensure_ascii=False),flush=True)
@@ -926,6 +935,8 @@ def main():
     q=sub.add_parser('archive-search');q.add_argument('legacy_name');q.add_argument('query')
     q=sub.add_parser('hook');q.add_argument('platform',choices=['claude','codex']);q.add_argument('event')
     for name in ('serve','replay','backup','daily-backup','check','optimize','rollback-index','compact','expand'):sub.add_parser(name)
+    repair=sub.add_parser('repair-handoffs',help='Review earlier validation failures, apply only verified matches')
+    repair.add_argument('--apply',action='store_true')
     q=sub.add_parser('reconcile');q.add_argument('--seconds',type=float,default=8)
     a=p.parse_args()
     if a.cmd=='hook':
@@ -961,6 +972,8 @@ def main():
             def progress(value):
                 if value['cursor']%1000<40:print(json.dumps(value),file=sys.stderr,flush=True)
             result=search_index.optimize(mem.db,progress=progress)
+        elif a.cmd=='repair-handoffs':
+            result=reconcile.repair_handoffs(mem,sys.modules[__name__],a.apply)
         elif a.cmd=='reconcile':
             config=json.loads((mem.home/'reconcile-config.json').read_text(encoding='utf8'))
             result=reconcile.run(mem,sys.modules[__name__],config,seconds=a.seconds)

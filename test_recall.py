@@ -95,7 +95,7 @@ class TaskRecallTests(unittest.TestCase):
         self.assertIn('task restricted',self.mem.context(self.ref,'Mantis 4321'))
         private=memory.scope_args(str(self.cwd),'synthetic','codex','session')
         self.assertNotIn('task restricted',self.mem.context(private,'Mantis 4321'))
-        for value in (True,0,'4321',-1,1000000000):
+        for value in (True,0,'4321x',-1,1000000000):
             with self.assertRaises(ValueError):
                 self.save('Bad','invalid',task_id=value)
 

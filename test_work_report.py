@@ -192,7 +192,7 @@ class WorkReportTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.report('meeting',**bad)
         with self.assertRaises(ValueError):
-            self.save('Wrong',work={'status':'finished'})
+            self.save('Wrong',work={'status':'finished later'})
 
     def test_cli_and_hook_discovery(self):
         self.save('Čekáme na výsledek')

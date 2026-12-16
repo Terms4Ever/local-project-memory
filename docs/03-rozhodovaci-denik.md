@@ -274,3 +274,13 @@ záznam s vlastním ID, projektem, chatem, datem a zdrojovým klíčem. Pouze ve
 tělo může odkazovat na společná data v téže databázi. Převod je vratný.
 Den je pro střídání záloh společný starému SQLite souboru i novému archivu.
 Ruční kopie zůstávají samostatné. Řešení je místní pro jeden počítač.
+
+## R024 - 16. 12. 2026 - Předání s původním časem a jedním hlášením
+
+[Issue #11](https://github.com/Terms4Ever/local-project-memory/issues/11) řeší ztrátu
+návaznosti při nejednotném zápisu čísel a stavů. Hodnoty se převádějí před
+výpočtem otisku. Dříve odmítnuté předání může znovu vzniknout jen při výslovném
+spuštění opravy a shodě s otiskem diagnostiky. Obnova používá původní ID požadavku,
+čas a rozsah. Konflikt obsahu nebo doplňujících polí zůstává k ověření.
+Připomenutí chyby se vztahuje na vlastní pracovní krok. Původní diagnostika
+a záznam o jejím vyřešení se zachovají. Schéma zůstává 4.
