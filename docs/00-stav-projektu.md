@@ -1,9 +1,10 @@
 # Stav projektu
 
-Aktualizováno 16. 12. 2026. Verze 1.8.1 sjednocuje zápis čísla Mantisu
-a názvů stavů, upozorní na selhání předání a umožní zkontrolovat a doplnit
-dříve odmítnutá předání se zachováním původního času.
-Vydání sleduje [issue #11](https://github.com/Terms4Ever/local-project-memory/issues/11).
+Aktualizováno 20. 12. 2026. Verze 1.8.2 hlídá místo a výsledek zálohy,
+umožňuje ověřenou kompresi starších kopií, přijímá částečná předání a rozpozná
+opravený pokus se shodným obsahem. Starší záznamy se posuzují i podle
+konkrétních formulací o předání a čekání. Prázdné překážky se do porady nevkládají.
+Vydání sleduje [issue #12](https://github.com/Terms4Ever/local-project-memory/issues/12).
 Číslo aplikace je konstanta VERSION v memory.py. Společný generátor zatím
 Python verzi nečte, proto jeho blok obsahuje pouze údaje, které umí zjistit.
 

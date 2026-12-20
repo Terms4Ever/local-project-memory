@@ -284,3 +284,12 @@ spuštění opravy a shodě s otiskem diagnostiky. Obnova používá původní I
 čas a rozsah. Konflikt obsahu nebo doplňujících polí zůstává k ověření.
 Připomenutí chyby se vztahuje na vlastní pracovní krok. Původní diagnostika
 a záznam o jejím vyřešení se zachovají. Schéma zůstává 4.
+
+## R025 - 20. 12. 2026 - Místo pro zálohy a úplnost předání
+
+[Issue #12](https://github.com/Terms4Ever/local-project-memory/issues/12) zachovává
+každý samostatný snímek. Úklid spouští uživatel výslovně. Před nahrazením
+ověřujeme obsah celého gzip, identitu původního souboru a uvolněné místo.
+Při výběru předání se shodný význam prázdných polí posuzuje i u starších
+záznamů, bez přepisování historie. Výslovný stav má přednost. Neznámý výsledek
+se nepovažuje za dokončení. Databázové schéma zůstává stejné.

@@ -6,7 +6,7 @@ Windows installer · Python standard library · SQLite FTS5 · stdio MCP
 Vlastní lokální paměť pro práci v **Claude Code a Codexu**. Program ukládá
 události přes hooky a nabízí hledání i strukturované poznámky přes MCP server
 `project-memory`. Není to oficiální produkt Anthropic ani OpenAI a není to
-balíček pro jejich plugin marketplace. Verze **1.8.1**.
+balíček pro jejich plugin marketplace. Verze **1.8.2**.
 
 **Tento repozitář obsahuje pouze program a syntetické testy. Neobsahuje žádné
 uživatelské konverzace, databáze paměti, účty ani přihlašovací údaje.**
@@ -19,7 +19,7 @@ Claude Code / Codex musí být již nainstalované a přihlášené zvlášť. J
 verze hosta podporující použitá MCP a hook rozhraní; kompatibilita všech verzí
 desktop aplikací není garantována. macOS/Linux instalátor zatím není podporován.
 
-1. Stáhni **local-project-memory-v1.8.1.zip** z [vydání v1.8.1](https://github.com/Terms4Ever/local-project-memory/releases/tag/v1.8.1)
+1. Stáhni **local-project-memory-v1.8.2.zip** z [vydání v1.8.2](https://github.com/Terms4Ever/local-project-memory/releases/tag/v1.8.2)
    a rozbal ho. Jeho SHA-256 je v přiloženém SHA256SUMS.txt. Pro vývoj lze
    repozitář naklonovat. Program nestahuje ani nepřenáší tvoje staré záznamy.
 2. Pokud chceš přenést i starou paměť, proveď **nejdřív obnovu zálohy** podle
@@ -49,7 +49,7 @@ desktop aplikací není garantována. macOS/Linux instalátor zatím není podpo
    > projektu, nebo session. Zkontroluj čekající události a chyby. Před prací
    > vyhledej související rozhodnutí a po práci ulož stručné předání se zdrojem.
 
-Očekávaná verze: **1.8.1**. Ukládání/hledání nevyžaduje model, API klíč, Chroma
+Očekávaná verze: **1.8.2**. Ukládání/hledání nevyžaduje model, API klíč, Chroma
 ani vzdálenou databázi. Samotný Claude/Codex však dál používá svého poskytovatele
 modelu; kontext předaný modelu není „offline AI“.
 
@@ -81,7 +81,7 @@ py verify_codex.py
 ```
 
 Očekává se pět našich hooků `enabled=true`, `trusted=trusted`, žádné chyby a MCP
-server verze 1.8.1. Pokud hooky nejsou důvěryhodné, nejprve zkontroluj jejich
+server verze 1.8.2. Pokud hooky nejsou důvěryhodné, nejprve zkontroluj jejich
 příkazy a program. Po této kontrole je lze schválit:
 
 ```powershell
@@ -380,7 +380,7 @@ Tyto prahy jsou součást programu, platí pro oba hosty. Ve výstupu
 project_memory_status jsou schema a storage s počtem jedinečných výstupů
 a velikostmi. Celkový soubor obsahuje také vyhledávací index a ostatní tabulky.
 Záznamy s odkazem zobrazí v úplnosti program od verze 1.8.0. Před použitím starší
-aplikace spusťte v 1.8.1 při zastavených zápisech `py memory.py expand` a
+aplikace spusťte v 1.8.2 při zastavených zápisech `py memory.py expand` a
 `py memory.py check`. Výsledkem musí být schéma 3.
 
 Denní kopie ve formátu 4 je v backups/daily jako YYYY-MM-DD.sqlite3.gz.
@@ -432,3 +432,57 @@ jiného předání touto cestou není povolené. Úspěšné podklady jsou v
 transcript-resolved, konfliktní zůstávají v transcript-rejected. Zkontrolujte
 stav a poslední předání k úkolu. Souběžná obnova může vyžadovat opakování
 příkazu po uvolnění zámku. Nová verze nemění schéma ani nastavení hostů.
+
+## Zálohy a přehledy od verze 1.8.2
+
+Po instalaci načtěte nové připojení v obou aplikacích. Volné místo pro
+další denní kopii ukazuje project_memory_status v daily_backup. Pole
+free_bytes je volné místo na svazku s pamětí, required_bytes je dvakrát
+velikost databáze plus 64 MiB a missing_bytes udává schodek. Hodnota space
+je insufficient pod touto hranicí, low při rezervě menší než 1 GiB a ok při
+dostatečné rezervě. Při zapnutém zálohování se upozornění přidá i do kontextu.
+Pole warning upozorní také na selhání nebo chybějící či velikostí odlišnou kopii.
+Po opravě lze zálohu vyzkoušet příkazem `py memory.py daily-backup`.
+
+### Úklid dřívějších kopií
+
+```powershell
+py memory.py backup-cleanup
+py memory.py backup-cleanup --apply
+```
+
+První příkaz vypíše plán. Teprve --apply zabalí rozpoznané ruční snímky v
+backups do .sqlite3.gz. Jestliže existují oba denní formáty z dřívějšího dne,
+starý SQLite snímek se uloží jako samostatný legacy-daily-YYYY-MM-DD.sqlite3.gz
+do backups. Obsahy se mohou lišit. Původní soubor se odebere až po kontrole
+rozbaleného obsahu a opakovaném porovnání původního otisku. Cíle se nepřepisují.
+Vyžaduje se disk s podporou pevných odkazů a dočasné místo na jednu kopii
+s rezervou 64 MiB. Aktivní žurnál, nedostatek místa nebo rozdíl při kontrole
+ponechá původní soubor. Pole skipped uvádí důvod, saved_bytes skutečnou úsporu.
+Při obnově použijte transfer.py s novou cestou k archivu. Bez výslovného úklidu
+zůstávají ruční kopie v původním formátu. Automatické střídání denních kopií
+dál uchovává sedm různých dnů.
+
+### Předání a porady
+
+- Stav work.status=partial znamená rozpracováno. Při vyplněném waiting_for
+  se zobrazuje čekání a při decision_needed má přednost rozhodnutí.
+- Prázdné volitelné údaje vynechte. Při zápisu předání se ignorují null,
+  mezery a prázdné řetězce. V polích next_step, waiting_for a decision_needed
+  se ignorují i samostatné hodnoty jako „Nic“, „Žádné“ a „N/A“.
+- U úkolu bez Mantisu použijte work.key. Pokud přijde v task_id UUID nebo
+  bez-mantis/nazev, předání ho použije jako klíč práce. Rozporné klíče se
+  odmítnou. Pro běžný Mantis dál používejte číslo.
+- Odpověď po uložení předání obsahuje work_check se stavem, dalším krokem,
+  původem údaje a seznamem chybějících informací. Když není znám stav nebo
+  další krok nedokončené práce, doplňte podklad podle skutečnosti. Pro změnu
+  obsahu použijte nové request_id a původní ID v supersedes.
+- Starší texty se vyhodnocují podle konkrétních výrazů. Zpráva o provedeném
+  testu sama o sobě neuzavírá úkol. V položce přehledu status_source rozlišuje
+  zadaný stav (provided), text poznámky (text) a deník (log). Pole missing ukáže,
+  které údaje chybějí. Při poradě se rozlišují i výsledky kontrol a ostatní průběh.
+- Při doplňování přepisů se uzavře doložený chybný pokus po potvrzení shodného
+  předání. U odlišného request_id musí jít o jediný odpovídající aktivní záznam
+  ke stejnému číslu Mantisu, ve stejném projektu a chatu do dvou minut od pokusu.
+  Ověřuje se také název, obsah, doplňující pole a vazba na původní poznámku.
+  Při nejasnosti zůstane hlášení k ověření. Vyřešený pokus se archivuje místně.

@@ -134,43 +134,66 @@ def attempt_marker(m, args):
     return ' [attempt ' + m.digest(payload) + ']'
 
 
+def receipt_matches(m, row, args):
+    title, text = args.get('title'), args.get('text')
+    if not isinstance(title,str) or not isinstance(text,str):
+        return False
+    kind = args.get('kind','fact')
+    supersedes = m.replacement_id(args.get('supersedes'))
+    return (row['kind']==kind and row['supersedes']==supersedes
+            and row['title']==m.safe_text(title)[:300]
+            and m.work_report.same_content(row,title,text,kind,supersedes,m))
+
+
 def confirmed_note(mem, m, call):
-    """A malformed request can prove an existing receipt, never authorize a new write."""
+    """Match the receipt by request ID, or a unique, narrowly bounded corrected handoff."""
     raw = call['input']
-    if not isinstance(raw, dict) or not isinstance(raw.get('request_id'), str) or not raw['request_id']:
+    if not isinstance(raw,dict) or not isinstance(raw.get('request_id'),str) or not raw['request_id']:
         return None
     row = mem.db.execute("SELECT * FROM entries WHERE source='note' AND source_key=?",
                          (raw['request_id'],)).fetchone()
-    if not row:
-        return None
-
-    # Drop an invalid optional task reference only for this comparison. Normal
-    # MCP validation and the recovery path for unsaved notes remain strict.
+    sid,host = call['sid'], call['platform']
     candidate = dict(raw)
     if 'task_id' in candidate:
         try:
             candidate['task_id'] = m.tasks.task_number_value(candidate['task_id'])
         except ValueError:
-            candidate.pop('task_id')
+            if row is None:
+                return None
+            # An old rejected UUID was sometimes omitted from the successful
+            # retry. A stored non-Mantis key must always match the original.
+            if not m.work_report.unpack(row)[0].get('key'):
+                candidate.pop('task_id')
     try:
         args = m.normalize_tool_args(candidate)
         supersedes = m.replacement_id(args.get('supersedes'))
     except ValueError as error:
         raise InvalidNote(str(error)) from error
-    sid, host = call['sid'], call['platform']
-    if (row['session_id'] != sid or args.get('session_id',sid) != sid
-            or (args.get('platform') in ('claude','codex') and args['platform'] != host)):
+    if row is None:
+        # A different request ID is acceptable only for a complete match
+        # on a numbered handoff in this chat in the next two minutes.
+        if (args.get('kind')!='handoff' or not args.get('task_id') or supersedes is not None
+                or args.get('session_id')!=sid or args.get('platform')!=host
+                or not isinstance(args.get('title'),str)):
+            return None
+        possible = mem.db.execute("""SELECT * FROM entries WHERE source='note'
+            AND session_id=? AND kind='handoff' AND title=? AND state='active'
+            AND julianday(created_at) BETWEEN julianday(?) AND julianday(?)+120.0/86400""",
+            (sid,m.safe_text(args['title'])[:300],call['timestamp'],call['timestamp']))
+        matches=[r for r in possible if receipt_matches(m,r,args)]
+        if len(matches)>1:
+            raise InvalidNote('Ambiguous handoff receipts in the same time window.')
+        if not matches:
+            return None
+        row=matches[0]
+    if (row['session_id']!=sid or args.get('session_id',sid)!=sid
+            or (args.get('platform') in ('claude','codex') and args['platform']!=host)):
         raise InvalidNote('Existing request belongs to a different chat.')
-    original = m.scope_args(call['cwd'],sid,host)
-    supplied = m.scope_args(args.get('cwd',call['cwd']),sid,host,args.get('scope','auto'))
-    if mem.resolve(original)['id'] != row['project_id'] or mem.resolve(supplied)['id'] != row['project_id']:
+    original=m.scope_args(call['cwd'],sid,host)
+    supplied=m.scope_args(args.get('cwd',call['cwd']),sid,host,args.get('scope','auto'))
+    if mem.resolve(original)['id']!=row['project_id'] or mem.resolve(supplied)['id']!=row['project_id']:
         raise InvalidNote('Existing request belongs to a different memory scope.')
-    title, text = args.get('title'), args.get('text')
-    kind = args.get('kind','fact')
-    fingerprint = m.note_fingerprint(title, text, kind, supersedes)
-    if (row['source_hash'] != fingerprint or row['kind'] != kind or row['supersedes'] != supersedes
-            or not isinstance(title,str) or not isinstance(text,str)
-            or row['title'] != m.safe_text(title)[:300] or row['body'] != m.safe_text(text)):
+    if not receipt_matches(m,row,args):
         raise InvalidNote('Existing request has different note content.')
     return row['id']
 
@@ -570,7 +593,12 @@ def check_rejected(mem, m, start, seconds):
             with mem.transaction():
                 acknowledge_note(mem, m, call, entry_id)
                 resolve_retry(mem, m, item, mem.home/'transcript-retry'/path.name)
-            path.unlink(missing_ok=True)
+            archive=mem.home/'transcript-resolved'
+            archive.mkdir(exist_ok=True)
+            target=archive/path.name
+            if target.exists() and target.read_bytes()!=path.read_bytes():
+                raise ValueError('Different archived evidence already exists.')
+            os.replace(path,target)
         except (ValueError, KeyError, TypeError):
             # The original failure and rejected record stay visible.
             continue

@@ -201,3 +201,11 @@ uchovejte také soukromou kopii odmítnutých pokusů. Nejdříve ověřte plán
 repair-handoffs a zkoušku na kopii podle dokumentu 06. Následně lze na původním
 profilu použít --apply. Archiv řešených případů i značky upozornění jsou místní.
 Nezahrnujte je do balíčku. U formátu 4 není nutné opakovat compact.
+
+## Aktualizace 1.8.2
+
+Použijte běžný instalátor a načtěte nové připojení v obou hostech. Přibyl
+modul backup_space.py. Před aktualizací uschovejte kopii aplikace, databáze
+a složek pro odmítnuté a potvrzené pokusy. Pokud na kopii nestačí místo,
+nejprve prověřte plán úklidu v rozbaleném balíčku. Aktualizace formátu 4
+nevyžaduje compact. Úklid a názvy archivů popisuje dokument 06.

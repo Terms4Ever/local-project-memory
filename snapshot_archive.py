@@ -20,6 +20,7 @@ def compress(source, target):
         actual = hashlib.file_digest(archive,'sha256')
     if actual.digest()!=expected.digest():
         raise ValueError('Snapshot does not round-trip.')
+    return expected.hexdigest()
 
 
 @contextlib.contextmanager

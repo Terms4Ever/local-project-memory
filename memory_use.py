@@ -141,6 +141,7 @@ def finish(mem,m,platform,data,item):
             'Shrň ideálně do 1800 znaků aktuální cíl, platná rozhodnutí a omezení, skutečné změny a ověření se zdroji, '
             'další krok a co neopakovat. Rozpracované nebo běžící úkoly výslovně označ jako nedokončené; '
             'nečekej na ně a neruš je jen kvůli paměti. Nepřepisuj předání jiné session. '
+            'Vyplň work.status a u rozdělané práce work.next_step. Ověř work_check. Prázdná pole vynech. '
             'Použij tyto argumenty a doplň text: '+json.dumps(args,ensure_ascii=False)+'. '
             'Při nedostupnosti nebo chybě nástroje oznam překážku; kontrola tento pracovní krok znovu blokovat nebude.')
     return done('requested',{'decision':'block','reason':reason})

@@ -6,7 +6,7 @@ Běžné unit testy nepotřebují účty Claude/Codex ani modelový požadavek.
 ## Paměť a přenos
 
 ```powershell
-py -m unittest -v test_memory test_portability test_recall test_reliability test_work_report test_storage test_handoffs
+py -m unittest -v test_memory test_portability test_recall test_reliability test_work_report test_storage test_handoffs test_maintenance
 ```
 
 Testy pokrývají oddělení projektů/session/hostů, Git worktrees,
@@ -337,3 +337,13 @@ cizí projekt nebo chat, opakovanou obnovu a připomenutí chyby bez smyčky.
 Při zkoušce rozhraní ověřte, že tools/list nabízí oba typy čísla i stavy
 a že tools/call vrátí u neplatného předání isError s postupem nápravy.
 Simulovaný Stop ověřuje výstup příkazu. Zobrazení a pokračování řídí host.
+
+## Ověření 1.8.2
+
+Testy test_maintenance.py simulují malou rezervu, nedostatek místa, chybu zápisu,
+změnu originálu během komprese a aktivní SQLite žurnál. Kontrolují shodu po
+rozbalení, ochranu cizího souboru, dvojici různých snímků ze stejného dne a
+obnovu po poškození souboru. Další případy ověřují práci bez Mantisu, české
+prázdné hodnoty i skutečné čekání, částečné předání, výběr podle staršího textu,
+prokazatelné opakování a odmítnutí nejednoznačné, staré či cizí shody.
+Zkouška výstupu hooku je přímá. Zobrazení v běžném chatu závisí na hostu.

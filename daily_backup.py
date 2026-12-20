@@ -5,13 +5,13 @@ import json
 import os
 from pathlib import Path
 import re
-import shutil
 import sqlite3
 import subprocess
 import sys
 import time
 
 from reconcile import worker_lock
+import backup_space
 import output_storage
 import snapshot_archive
 
@@ -21,13 +21,22 @@ def enabled(home):
     return config.exists() and json.loads(config.read_bytes()).get('enabled') is True
 
 
-def status(home):
+def status(home, db=None):
     path = home/'daily-backup-status.json'
     try:
         state = json.loads(path.read_bytes()) if path.exists() else {}
-        return {**state, 'enabled': enabled(home)}
-    except (OSError, ValueError, AttributeError) as error:
-        return {'error': str(error)}
+        if not isinstance(state,dict):
+            raise ValueError('Invalid daily backup status.')
+        state['enabled'] = enabled(home)
+        if state.get('path'):
+            target = Path(state['path'])
+            state['available'] = target.is_file() and target.stat().st_size==state.get('bytes')
+        if db is not None or (home/'memory.sqlite3').exists():
+            state.update(backup_space.capacity(home,db))
+        state['warning'] = backup_space.warning(state)
+        return state
+    except (OSError, ValueError, AttributeError, TypeError) as error:
+        return {'error': str(error),'warning': 'Nelze ověřit zálohu paměti: '+str(error)[:150]}
 
 
 def kick(home):
@@ -35,7 +44,7 @@ def kick(home):
     if not state.get('enabled'):
         return
     today = dt.date.today().isoformat()
-    if state.get('date') == today and state.get('path') and Path(state['path']).is_file():
+    if state.get('date') == today and state.get('available'):
         return
     if time.time() < state.get('retry_after', 0):
         return
@@ -55,9 +64,9 @@ def snapshot(mem, target):
     # The daily lock excludes other writers. A killed backup may leave SQLite sidecars.
     for suffix in ('', '-journal', '-wal', '-shm'):
         Path(str(temporary) + suffix).unlink(missing_ok=True)
-    required = mem.db.execute('PRAGMA page_count').fetchone()[0] * mem.db.execute('PRAGMA page_size').fetchone()[0]
-    if shutil.disk_usage(target.parent).free < required * 2 + 64 * 1024**2:
-        raise OSError('Insufficient free space for daily snapshot')
+    capacity = backup_space.capacity(mem.home,mem.db)
+    if capacity['missing_bytes']:
+        raise OSError(f"Insufficient free space for daily snapshot: missing {capacity['missing_bytes']} bytes")
     try:
         with contextlib.closing(sqlite3.connect(temporary)) as dest:
             # Pin one consistent read snapshot so active writers do not restart the backup.
@@ -92,7 +101,9 @@ def run(mem, write_status):
         target = folder/(today+suffix)
         try:
             folder.mkdir(parents=True, exist_ok=True)
-            if status(mem.home).get('date') != today or not target.exists():
+            previous = status(mem.home,mem.db)
+            if (previous.get('date') != today or not previous.get('available')
+                    or previous.get('path') != str(target)):
                 snapshot(mem, target)
             copies = {}
             for path in folder.glob('*.sqlite3*'):
@@ -108,5 +119,6 @@ def run(mem, write_status):
             write_status(state_file, result)
             return result
         except Exception as error:
-            write_status(state_file, {'error': str(error), 'retry_after': time.time() + 3600})
+            write_status(state_file, {'error': str(error), 'failed_at':dt.datetime.now().astimezone().isoformat(),
+                                      'retry_after': time.time() + 3600})
             raise

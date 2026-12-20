@@ -13,16 +13,16 @@ import task_recall as tasks
 STATES = {'open': 'Rozpracováno', 'waiting': 'Čeká na podklady',
           'decision': 'K rozhodnutí', 'ready': 'K předání',
           'done': 'Hotovo', 'unknown': 'K ověření'}
-STATUS_ALIASES = {'completed':'done', 'finished':'done', 'in_progress':'open',
+STATUS_ALIASES = {'partial':'open', 'completed':'done', 'finished':'done', 'in_progress':'open',
                   'pending':'waiting', 'blocked':'waiting', 'ready_for_handoff':'ready',
                   'needs_decision':'decision'}
-WORK = {'type':'object', 'additionalProperties':False,
-        'description':'Optional handoff fields. Use a stable key for work without a Mantis number.',
+WORK = {'type':['object','null'], 'additionalProperties':False,
+        'description':'Supply status and a concrete next_step for unfinished work. Omit empty fields. Use key without a Mantis number.',
         'properties':{
-            'status':{'type':'string','enum':list(STATES)+list(STATUS_ALIASES)},
-            **{name:{'type':'string','minLength':1,'maxLength':500}
+            'status':{'type':['string','null'],'enum':list(STATES)+list(STATUS_ALIASES)+[None,'']},
+            **{name:{'type':['string','null'],'maxLength':500}
                for name in ('key','summary','next_step','waiting_for','decision_needed')},
-            'files':{'type':'array','maxItems':10,'items':{'type':'string','maxLength':500}}
+            'files':{'type':['array','null'],'maxItems':10,'items':{'type':'string','maxLength':500}}
         }}
 OPTIONS = {
     'mode':{'type':'string','enum':['open','meeting','freshness']},
@@ -55,15 +55,65 @@ def intent(query):
     return None
 
 
-def prepare_work(args):
-    if 'work' not in args:
-        return args
-    work = args['work']
-    if args.get('kind') != 'handoff' or not isinstance(work,dict) or not work:
-        raise ValueError('work requires a handoff and a nonempty object.')
+UUID = r'[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}'
+NO_MANTIS = r'bez-mantis/[a-zA-Z0-9][a-zA-Z0-9_-]{0,199}'
+NOTE_TASK = {'task_id':{'oneOf':tasks.TASK_FIELD['task_id']['oneOf'] + [
+    {'type':'string','pattern':'^('+UUID+'|'+NO_MANTIS+')$'}, {'type':'null'}, {'type':'string','maxLength':0}],
+    'description':'Omit without Mantis. Only for a handoff, UUID or bez-mantis/name becomes work.key.'}}
+EMPTY_ACTIONS = {'nic','zadne','zadna','zadny','zadnou','nikdo','nikoho','na nikoho',
+                 'nic dalsiho','neni','neni treba','neni potreba','bez dalsich kroku',
+                 'nic nezbyva','bez cekani','bez rozhodnuti','none','null','n/a','n.a','-','–','—'}
+
+
+def empty_action(value):
+    return isinstance(value,str) and tasks.fold(value.strip().strip('.!').strip()) in EMPTY_ACTIONS
+
+
+def clean_fields(work):
+    clean = {}
     for key,value in work.items():
         if key not in WORK['properties']:
             raise ValueError('Unsupported work field.')
+        if value is None or (isinstance(value,str) and not value.strip()):
+            continue
+        if key in ('waiting_for','decision_needed','next_step') and empty_action(value):
+            continue
+        if key=='files' and isinstance(value,list):
+            value = [p for p in value if p is not None and not (isinstance(p,str) and not p.strip())]
+            if not value:
+                continue
+        clean[key] = value
+    return clean
+
+
+def normalize_task(args):
+    task = args.get('task_id')
+    if args.get('kind')=='handoff' and (task is None or task==''):
+        args.pop('task_id',None)
+    elif args.get('kind')=='handoff' and isinstance(task,str) and (
+            re.fullmatch(UUID,task) or re.fullmatch(NO_MANTIS,task)):
+        work = args.get('work')
+        if work is None:
+            work = {}
+        if not isinstance(work,dict) or work.get('key') not in (None,'',task,task.lower()):
+            raise ValueError('Conflicting non-Mantis work keys.')
+        args['work'] = dict(work,key=task.lower())
+        del args['task_id']
+    return tasks.prepare_args(args)
+
+
+def prepare_work(args):
+    if args.get('work') is None:
+        args.pop('work',None)
+        return args
+    if args.get('kind') != 'handoff' or not isinstance(args['work'],dict):
+        raise ValueError('work requires a handoff and an object.')
+    work = clean_fields(args['work'])
+    if not work:
+        args.pop('work')
+        return args
+    args['work'] = work
+    for key,value in work.items():
         if key == 'files' and (not isinstance(value,list) or len(value)>10):
             raise ValueError('Use at most ten relative file paths.')
         values = value if key == 'files' else [value]
@@ -71,6 +121,8 @@ def prepare_work(args):
             raise ValueError('Work fields must contain short text.')
     if 'status' in work:
         status = STATUS_ALIASES.get(work['status'],work['status'])
+        if work['status']=='partial':
+            status = 'decision' if work.get('decision_needed') else 'waiting' if work.get('waiting_for') else 'open'
         if status not in STATES:
             raise ValueError('Unknown work status. Use open, waiting, decision, ready, done or unknown.')
         work = args['work'] = dict(work,status=status)
@@ -87,11 +139,24 @@ def unpack(row):
         first,_,rest = body.partition('\n')
         try:
             work = json.loads(first[len(PREFIX):])
-            prepare_work({'work':work,'kind':'handoff'})
-            return work,rest
+            normalized = prepare_work({'work':work,'kind':'handoff'})
+            return normalized.get('work',{}),rest
         except (ValueError,TypeError):
             pass
     return {},body
+
+
+def same_content(row, title, text, kind, supersedes, m):
+    """Allow only canonical equivalents of historic placeholder fields."""
+    if row['source_hash']==m.note_fingerprint(title,text,kind,supersedes):
+        return row['body']==m.safe_text(text)
+    if kind!='handoff' or not row['body'].startswith(PREFIX):
+        return False
+    if row['source_hash']!=m.note_fingerprint(title,row['body'],kind,supersedes):
+        return False
+    work,body = unpack(row)
+    canonical = prepare_work({'work':work,'kind':kind,'text':body})
+    return canonical['text']==text
 
 
 def key_for(row, work, body):
@@ -100,6 +165,8 @@ def key_for(row, work, body):
     if prefix:
         return prefix[1]
     if work.get('key'):
+        if re.fullmatch(NO_MANTIS,work['key']):
+            return work['key']
         return 'work/'+work['key']
     leading = re.match(r'^#?([1-9]\d{3,8})(?=\s*[-–—:])',title)
     if leading:
@@ -163,7 +230,8 @@ def project_log(root, clean, period=None):
         if key in result and result[key]['day'] >= stamp:
             continue
         excerpt = LINK.sub(r'\1',line[date.end():]).strip(' ,·-')
-        result[key] = {'day':stamp,'summary':short(clean(excerpt),380),'line':num}
+        result[key] = {'day':stamp,'summary':short(clean(excerpt),380),
+                       'detail':short(clean(excerpt),2400),'line':num}
     return result
 
 
@@ -177,6 +245,33 @@ def short(text, size=240):
     return text if len(text)<=size else text[:size-1].rsplit(' ',1)[0]+'…'
 
 
+# Match concrete actions rather than treating every mention of a test as completion.
+SIGNALS = (
+    ('decision',r'\b(?:rozhodnout|k rozhodnuti|potreba rozhodnuti|vyzaduje rozhodnuti|ceka na rozhodnuti|nutne rozhodnuti|kdo rozhodne)\b'),
+    ('waiting',r'\b(?:ceka(?:ji|me|m)? na|vyckat|pozastaveno|odlozen[oya]? na pokyn|zablokovano|blokovano|chybi podklady|do potvrzeni vlastnikem|(?:prenos|commit|predani) zustava(?:ji)? na)\b'),
+    ('open',r'\b(?:zbyva\w*|rozpracovano|zustava(?:ji)? otevren\w*|dokoncit|otevreny bod|dalsi krok|nevyresen\w*|nedokoncen\w*|nehotovo|pred prevzetim|pred optimalizaci|porovnat pred (?:pripadnym )?prenosem|je treba (?:jeste )?overit|potreba (?:jeste )?overit|(?:zatim|dosud) neoveren\w*|cast[e]?cne (?:splnen\w*|hotov\w*)|(?:nutno|zbyva) otestovat|(?:predani|overeni|mereni|potvrzeni|zkouska|test) .{0,55}chybi)\b'),
+    ('ready',r'\b(?:pripraven\w* (?:.{1,55} )?k (?:predani|prevzeti)|k predani je|dokonceno (?:uplne )?mistni predani|balicek k prevzeti)\b'),
+    ('done',r'^(?:stav\s*:\s*)?(?:hotovo|dokonceno|uzavreno|ukol (?:je |byl )?(?:uzavren|dokoncen))\s*(?:[.!]|$)'),
+)
+
+
+def signal(text):
+    folded = tasks.fold(text).strip()
+    folded = re.sub(r'^(?:\d{1,2}\.\s*\d{1,2}\.\s*\d{4}|\d{4}-\d\d-\d\d|(?:mantis\s*)?#?\d{3,9})\s*[.:,·–—-]*\s*','',folded)
+    folded = re.sub(r'\b(?:k rozhodnuti|dalsi krok|ceka(?:me)? na)\s*:?\s*(?:nic|zadn[eyao]|nikoho|neni potreba|neni treba|none|n/a)\b','',folded)
+    clear = re.search(r'\b(?:nic nezbyva|bez dalsich kroku|vse uzavreno|zadne dalsi kroky)\b',folded)
+    if clear and not re.search(r'\b(?:ale|ceka na|chybi|zbyva jeste|neoveren\w*)\b',folded):
+        return 'done'
+    folded = re.sub(r'\b(?:neni|nejsou|nikdo neceka na|neceka na|necekame na)\s+(?:pripraven\w* k (?:predani|prevzeti)|blokovano|pozastaveno)\b','',folded)
+    folded = re.sub(r'\b(?:neni|nejsou) (?:treba|nutne|potreba) (?:rozhodnout|dokoncit|overit)\b','',folded)
+    for state,pattern in SIGNALS:
+        if re.search(pattern,folded):
+            if state=='done' and re.search(r'\b(?:ale|chybi|neoveren\w*|neni hotovo)\b',folded):
+                return 'unknown'
+            return state
+    return 'unknown'
+
+
 def classify(text,work):
     if work.get('status'):
         return work['status']
@@ -186,28 +281,38 @@ def classify(text,work):
         return 'waiting'
     if work.get('next_step'):
         return 'open'
-    folded = tasks.fold(text)
-    if re.search(r'\b(?:nic nezbyva|bez dalsich kroku|vse uzavreno)\b',folded) and not re.search(r'\b(?:ale|ceka na|chybi)\b',folded):
-        return 'done'
-    for state,pattern in (
-        ('decision',r'\b(?:rozhodnout|k rozhodnuti|potreba rozhodnuti|ceka na rozhodnuti)\b'),
-        ('waiting',r'\b(?:ceka(?:me|m)? na|pozastaveno|blokovano|chybi podklady)\b'),
-        ('ready',r'\b(?:pripraven[oya]? k (?:predani|prevzeti)|k predani je)\b'),
-        ('open',r'\b(?:zbyva\w*|rozpracovano|zustava otevren\w*|dokoncit|otevreny bod|dalsi krok|nevyreseno|nedokonceno|nehotovo|pred prevzetim)\b'),
-        ('done',r'^(?:stav\s*:\s*)?(?:hotovo|dokonceno|uzavreno|ukol (?:je )?(?:uzavren|dokoncen))\s*(?:[.!]|$)')):
-        if re.search(pattern,folded):
-            return state
-    return 'unknown'
+    return signal(text)
 
 
 def next_step(text,work):
     explicit = work.get('next_step') or work.get('waiting_for') or work.get('decision_needed')
     if explicit:
         return short(explicit)
-    for part in reversed(re.split(r'(?<=[.!?])\s+|\n+', text)):
-        if re.search(r'\b(zbyva\w*|ceka\w* na|rozhodnout|dokoncit|dalsi krok|zustava otevren\w*|pred prevzetim)\b',tasks.fold(part)):
-            return short(part)
+    state=classify(text,work)
+    if state=='done':
+        return ''
+    parts = re.split(r'(?<=[.!?])\s+(?=[^\d])|\n+', text)
+    for part in reversed(parts):
+        if signal(part) in ('decision','waiting','open','ready'):
+            line = re.sub(r'^\s*[-*]*\s*(?:další krok|zbývá|next step)\s*:\s*','',part,flags=re.I)
+            if line.strip() and not empty_action(line):
+                return short(line)
     return ''
+
+
+def handoff_review(row):
+    work,body = unpack(row)
+    status = classify(body,work)
+    step = next_step(body,work)
+    missing = []
+    if status=='unknown':
+        missing.append('status')
+    if status!='done' and not step:
+        missing.append('next_step')
+    return {'status':status,'next_step':step,'missing':missing,
+            'source':'provided' if work.get('status') else 'text',
+            'notice':('Doplň '+', '.join(missing)+' podle skutečného stavu. Použij nové request_id a supersedes s ID tohoto předání.'
+                      if missing else '')}
 
 
 def svn_revision(root,path):
@@ -348,12 +453,15 @@ def build_items(mem, project, ids, log, mode, start, end, number, note_id):
             title = title.partition('] ')[2]
         if title=='Aktuální předání práce':
             title=''
-        status = classify(display if from_log else body,work)
-        log_hint = current and date == current['day'] and not work
-        if log_hint and status=='unknown':
-            status = classify(current['summary'],{})
+        evidence = current['detail'] if from_log else body
+        status = classify(evidence,work)
+        origin = 'log' if from_log else ('provided' if work.get('status') else 'text')
+        log_hint = current and date == current['day']
+        if log_hint and status=='unknown' and not work.get('status'):
+            status = classify(current['detail'],{})
+            origin = 'log' if status!='unknown' else origin
         if mode=='open' and status=='done':
-            if (records and records[0]!=chosen) or (log_hint and classify(current['summary'],{}) not in ('done','unknown')):
+            if (records and records[0]!=chosen) or (log_hint and classify(current['detail'],{}) not in ('done','unknown')):
                 status='unknown'
             else:
                 continue
@@ -362,13 +470,17 @@ def build_items(mem, project, ids, log, mode, start, end, number, note_id):
         entry = {'key':key,'stamp':stamp,'project':project['name'],'project_id':project['id'],
                  'row':row,'work':work,'body':body,'log':current,'title':short(title,110),
                  'summary':short(display),'status':status,'source':'log' if from_log else 'memory',
-                 'next_step':next_step(display if from_log else body,work)}
-        if log_hint:
-            supplement = current['summary']
+                 'next_step':next_step(evidence,work),'status_source':origin}
+        if mode=='meeting' and (not entry['summary'] or empty_action(entry['summary'])):
             if not entry['next_step']:
+                continue
+            entry['summary']=entry['next_step']
+        if log_hint:
+            supplement = current['detail']
+            if not entry['next_step'] and status!='done':
                 entry['next_step'] = next_step(supplement,{})
             if entry['summary'].startswith('Citlivý podklad') or entry['summary'].startswith('docs/ukoly/'):
-                entry.update(summary=supplement,source='log')
+                entry.update(summary=short(supplement),source='log')
             if classify(supplement,{}) not in ('unknown',status):
                 entry['conflict'] = True
         if row and latest_record and latest_record['id']!=row['id'] and latest_record['created_at']>=row['created_at']:
@@ -459,10 +571,13 @@ def report(mem, m, ref, options):
             checkouts[p['id']] = m.checkout(p['root']) if p['identity'].startswith('git:') else {}
         freshness = inspect_item(item,p['root'],checkouts[p['id']],today)
         row,log,work = item['row'],item['log'],item['work']
-        info = {key:item[key] for key in ('project','project_id','key','title','summary','status','source','next_step')}
+        info = {key:item[key] for key in ('project','project_id','key','title','summary','status','source','next_step','status_source')}
         info.update(date=item['stamp'].isoformat(),note_id=row['id'] if row else None,
                     note_date=row['created_at'] if row else None, freshness=freshness,
                     waiting_for=short(work.get('waiting_for','')),decision_needed=short(work.get('decision_needed','')))
+        info['missing'] = (['status'] if info['status']=='unknown' else [])
+        if info['status']!='done' and not info['next_step']:
+            info['missing'].append('next_step')
         if mode=='meeting':
             info['progress']=item['progress']
         if item.get('newer'):
@@ -475,7 +590,14 @@ def report(mem, m, ref, options):
         results.append(info)
         label=STATES[info['status']]
         if mode=='meeting' and info['status']=='unknown':
-            label='Zaznamenaná rozhodnutí' if row and row['kind']=='decision' else 'Průběh práce'
+            if row and row['kind']=='decision':
+                label='Zaznamenaná rozhodnutí'
+            elif re.search(r'\b(?:zkous\w*|test\w*|overen\w*|meren\w*|kontrol\w*|prosl\w*)\b',tasks.fold(info['summary'])):
+                label='Výsledky a průběh kontrol'
+            else:
+                label='Průběh práce'
+        if mode=='meeting':
+            info['meeting_section']=label
         if mode=='freshness':
             label={'review':'Zkontrolovat změny','compared':'Bez zjištěného rozdílu','unknown':'Chybí podklady'}[freshness['state']]
         source='ř. '+str(log['line']) if item['source']=='log' else '#'+str(row['id'])
@@ -486,17 +608,23 @@ def report(mem, m, ref, options):
         for field in ('next_step','waiting_for','decision_needed'):
             if info[field] and info[field] not in line:
                 line+=' / '+info[field]
-        if mode=='meeting' and info['progress']:
-            line+=' / Dříve: '+info['progress'][0]['summary']+' (#'+str(info['progress'][0]['id'])+')'
+        if mode=='meeting':
+            info['progress']=[p for p in info['progress'] if p['summary'] and
+                              not empty_action(p['summary']) and p['summary'] not in line]
+            if info['progress']:
+                line+=' / Dříve: '+info['progress'][0]['summary']+' (#'+str(info['progress'][0]['id'])+')'
         if freshness['warnings']:
             line+=' / Ověřit: '+', '.join(freshness['warnings'][:2])
         elif freshness['state']=='unknown':
             line+=' / Bez místního ověření'
         sections.setdefault(label,[]).append(line)
         if mode=='meeting':
+            seen_actions=set()
             for field,category in [('decision_needed','K rozhodnutí'),('waiting_for','Čeká na podklady')]:
-                if info[field] and category!=label:
+                action = tasks.fold(info[field]).strip().rstrip('.')
+                if action and action not in seen_actions and category!=label and not empty_action(action):
                     sections.setdefault(category,[]).append(f"{info['project']} · {key} ({source}) — {info[field]}")
+                seen_actions.add(action)
     heading = {'open':'Rozdělaná práce','meeting':f'Porada {start} až {end}','freshness':'Kontrola aktuálnosti'}[mode]
     lines=[heading]
     for label,group in sections.items():

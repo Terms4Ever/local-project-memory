@@ -26,7 +26,9 @@ import work_report
 
 import output_storage
 
-VERSION = '1.8.1'
+import backup_space
+
+VERSION = '1.8.2'
 MAX_BODY = 24000
 MAX_READ_CHARS = 24000
 MAX_CONTEXT_CHARS = 5000
@@ -343,7 +345,8 @@ class Memory:
         with self.transaction():
             old_result = self.db.execute('SELECT * FROM entries WHERE source=? AND source_key=?',('note',key)).fetchone()
             if old_result:
-                if old_result['source_hash']!=fingerprint or old_result['project_id'] not in visible:
+                if old_result['project_id'] not in visible or not work_report.same_content(
+                        old_result,title,text,kind,supersedes,sys.modules[__name__]):
                     raise ValueError('Request ID already used for different content.')
                 return dict(old_result)
             if supersedes is not None:
@@ -507,7 +510,7 @@ class Memory:
                 if local_task.is_dir():
                     footer.insert(-1, 'Local task directory: '+str(local_task))
             terms = [number]
-        footer.insert(-1, 'Use task_id for task notes. For corrections add applies_when and reason. Handoffs: include tests, commit, deployment, work.status, summary, next_step, waiting_for, decision_needed and files as known.')
+        footer.insert(-1, 'Use task_id for task notes. For corrections add applies_when and reason. Handoffs: set work.status and next_step for open work. Check work_check. Omit blanks. Include tests, commit and deployment.')
         intent = work_report.intent(query)
         if intent:
             footer.insert(-1, 'For this request call project_memory_report mode='+intent+'; cite sources and mark uncertainty. Use all_registered only when explicitly requested.')
@@ -548,6 +551,9 @@ class Memory:
                 sources.append(row['source'])
                 if label=='RECENT REQUESTS':break
         lines.extend(footer)
+        warning = daily_backup.status(self.home,self.db).get('warning')
+        if warning:
+            lines.append('WARNING: '+warning)
         queued=len(list((self.home/'pending').glob('*.json'))) if (self.home/'pending').exists() else 0
         if queued:lines.append(f'WARNING: {queued} local hook event(s) pending durable database ingestion; run status/replay.')
         failed=len(list((self.home/'failed').glob('*.json')))
@@ -567,7 +573,7 @@ class Memory:
                 'unresolved_diagnostics':diagnostics,'search_index':index_state,'handoff_checks':memory_use.status(self.home,self.db),
                 'handoff_sessions':memory_use.sessions(self.home),
                 'search_pending_rows':self.db.execute('SELECT count(*) FROM search_dirty').fetchone()[0] if index_state else None,
-                'daily_backup':daily_backup.status(self.home),
+                'daily_backup':daily_backup.status(self.home,self.db),
                 'transcript_rejected':len(list((self.home/'transcript-rejected').glob('*.json'))),
                 'interrupted_writes':sum(1 for _ in interrupted_writes(self.home)),
                 'transcript_retries':len(list((self.home/'transcript-retry').glob('*.json'))),
@@ -819,7 +825,8 @@ SCOPE_PROPERTIES={
 TOOLS=[(n,d+' Copy MEMORY_SCOPE fields from the current hook context. For a folderless chat supply platform, session_id and scope=session; cwd is optional.',
         {**p,**SCOPE_PROPERTIES},[x for x in r if x!='cwd']) for n,d,p,r in TOOLS]
 TOOLS=[(n,d+(' Write the full note in text, not content. Scope fields are flat alongside title/text/kind/request_id.' if n=='project_memory_remember' else ''),
-        {**p,**(tasks.TASK_FIELD if n in ('project_memory_remember','project_memory_context','project_memory_search') else {}),
+        {**p,**(work_report.NOTE_TASK if n=='project_memory_remember' else
+                 tasks.TASK_FIELD if n in ('project_memory_context','project_memory_search') else {}),
          **({**tasks.LESSON_FIELDS,'work':work_report.WORK} if n=='project_memory_remember' else {}),
          'MEMORY_SCOPE':{'type':['object','string'],'description':'Compatibility wrapper; explicit flat fields are preferred.'},
          **({'content':{'type':'string','description':'Compatibility alias of text; do not supply both.'}} if n=='project_memory_remember' else {})},
@@ -849,7 +856,7 @@ def normalize_tool_args(args):
         value=args.pop('content')
         if 'text' in args and args['text']!=value:raise ValueError('Conflicting text and content; supply the intended note once.')
         args['text']=value
-    return work_report.prepare_work(tasks.prepare_args(args))
+    return work_report.prepare_work(work_report.normalize_task(args))
 
 
 def dispatch(mem,name,args):
@@ -881,7 +888,10 @@ def _dispatch(mem,name,args):
             raise ValueError('A note needs title and text strings. Example: {"cwd":"<project>","title":"Decision","text":"Full decision","kind":"decision","request_id":"unique-id"}. Copy MEMORY_SCOPE fields alongside them.')
         args['supersedes'] = replacement_id(args.get('supersedes'))
         key=args.get('request_id') or 'compat:'+digest(json.dumps([cwd,args['title'],args['text'],args.get('kind','fact'),args.get('supersedes')],sort_keys=True,ensure_ascii=False))
-        return mem.remember(cwd,args['title'],args['text'],args.get('kind','fact'),key,args.get('supersedes'))
+        saved = mem.remember(cwd,args['title'],args['text'],args.get('kind','fact'),key,args.get('supersedes'))
+        if saved['kind']=='handoff':
+            saved['work_check'] = work_report.handoff_review(saved)
+        return saved
     if name=='project_memory_status':return mem.status(cwd)
     raise ValueError('Unknown tool')
 
@@ -935,6 +945,8 @@ def main():
     q=sub.add_parser('archive-search');q.add_argument('legacy_name');q.add_argument('query')
     q=sub.add_parser('hook');q.add_argument('platform',choices=['claude','codex']);q.add_argument('event')
     for name in ('serve','replay','backup','daily-backup','check','optimize','rollback-index','compact','expand'):sub.add_parser(name)
+    cleanup=sub.add_parser('backup-cleanup',help='Preview lossless packing of old snapshots')
+    cleanup.add_argument('--apply',action='store_true')
     repair=sub.add_parser('repair-handoffs',help='Review earlier validation failures, apply only verified matches')
     repair.add_argument('--apply',action='store_true')
     q=sub.add_parser('reconcile');q.add_argument('--seconds',type=float,default=8)
@@ -966,6 +978,7 @@ def main():
             archive=mem.db.execute('SELECT id FROM projects WHERE id=? AND legacy=1',(a.legacy_name,)).fetchone()
             result=mem.search_project(archive['id'] if archive else mem.legacy(a.legacy_name)['id'],a.query)
         elif a.cmd=='replay':result={'replayed':replay(mem,10000),'status':mem.status()}
+        elif a.cmd=='backup-cleanup':result=backup_space.cleanup(mem.home,apply=a.apply)
         elif a.cmd=='backup':result={'backup':mem.backup()}
         elif a.cmd=='daily-backup':result=daily_backup.run(mem,write_json_atomic)
         elif a.cmd=='optimize':
